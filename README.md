@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Assignment Submission System 🎓
 
 A comprehensive web application built with the MERN stack (MongoDB, Express.js, React, Node.js) and Tailwind CSS for managing course assignments and student submissions.
@@ -197,3 +198,6 @@ For support or questions, please contact the development team or create an issue
 ---
 
 **Note**: This is a full-stack educational project designed to demonstrate modern web development practices with the MERN stack.
+=======
+# Assigment-submission-tracker
+>>>>>>> 65c2b3624056baafd9c3c7520c5448c66e0cf065
