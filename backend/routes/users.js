@@ -1,0 +1,574 @@
+const express = require('express');
+const { body, validationResult, query } = require('express-validator');
+const User = require('../models/User');
+const Assignment = require('../models/Assignment');
+const Submission = require('../models/Submission');
+const { protect, authorize } = require('../middleware/auth');
+const { sendEmail, getWelcomeEmail } = require('../utils/sendEmail');
+
+const router = express.Router();
+
+// Validation middleware
+const handleValidationErrors = (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({
+      success: false,
+      message: 'Validation errors',
+      errors: errors.array()
+    });
+  }
+  next();
+};
+
+// @route   GET /api/users
+// @desc    Get all users with pagination and filtering
+// @access  Private (Admin only)
+router.get('/', protect, authorize('admin'), [
+  query('page')
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage('Page must be a positive integer'),
+  query('limit')
+    .optional()
+    .isInt({ min: 1, max: 100 })
+    .withMessage('Limit must be between 1 and 100'),
+  query('role')
+    .optional()
+    .isIn(['admin', 'student', 'all'])
+    .withMessage('Role must be admin, student, or all'),
+  query('status')
+    .optional()
+    .isIn(['active', 'inactive', 'all'])
+    .withMessage('Status must be active, inactive, or all')
+], handleValidationErrors, async (req, res) => {
+  try {
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+    const { role, status = 'all', search } = req.query;
+
+    // Build query
+    let query = {};
+    
+    // Filter by role
+    if (role && role !== 'all') {
+      query.role = role;
+    }
+    
+    // Filter by status
+    if (status !== 'all') {
+      query.isActive = status === 'active';
+    }
+    
+    // Search functionality
+    if (search) {
+      query.$or = [
+        { name: new RegExp(search, 'i') },
+        { email: new RegExp(search, 'i') },
+        { studentId: new RegExp(search, 'i') }
+      ];
+    }
+
+    const users = await User.find(query)
+      .select('-password')
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit);
+
+    const total = await User.countDocuments(query);
+    const totalPages = Math.ceil(total / limit);
+
+    // Get user statistics
+    const stats = await User.getUserStats();
+
+    res.status(200).json({
+      success: true,
+      count: users.length,
+      total,
+      totalPages,
+      currentPage: page,
+      stats,
+      users
+    });
+  } catch (error) {
+    console.error('Get users error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error fetching users',
+      error: error.message
+    });
+  }
+});
+
+// @route   GET /api/users/:id
+// @desc    Get single user by ID
+// @access  Private (Admin only or own profile)
+router.get('/:id', protect, async (req, res) => {
+  try {
+    // Admin can view any user, students can only view their own profile
+    if (req.user.role !== 'admin' && req.user._id.toString() !== req.params.id) {
+      return res.status(403).json({
+        success: false,
+        message: 'Not authorized to access this user profile'
+      });
+    }
+
+    const user = await User.findById(req.params.id).select('-password');
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found'
+      });
+    }
+
+    // Get user's submission stats if student
+    let submissionStats = null;
+    if (user.role === 'student') {
+      submissionStats = await Submission.getSubmissionStats({ student: user._id });
+    }
+
+    // Get assignment stats if admin
+    let assignmentStats = null;
+    if (user.role === 'admin') {
+      assignmentStats = await Assignment.getAssignmentStats(user._id);
+    }
+
+    res.status(200).json({
+      success: true,
+      user,
+      stats: {
+        submissions: submissionStats,
+        assignments: assignmentStats
+      }
+    });
+  } catch (error) {
+    console.error('Get user error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error fetching user',
+      error: error.message
+    });
+  }
+});
+
+// @route   POST /api/users
+// @desc    Create new user (Admin only)
+// @access  Private (Admin only)
+router.post('/', protect, authorize('admin'), [
+  body('name')
+    .trim()
+    .notEmpty()
+    .withMessage('Name is required')
+    .isLength({ max: 50 })
+    .withMessage('Name cannot exceed 50 characters'),
+  body('email')
+    .isEmail()
+    .withMessage('Please provide a valid email')
+    .normalizeEmail(),
+  body('password')
+    .isLength({ min: 6 })
+    .withMessage('Password must be at least 6 characters long'),
+  body('role')
+    .isIn(['admin', 'student'])
+    .withMessage('Role must be either admin or student'),
+  body('studentId')
+    .optional()
+    .trim()
+    .notEmpty()
+    .withMessage('Student ID cannot be empty if provided')
+], handleValidationErrors, async (req, res) => {
+  try {
+    const { name, email, password, role, studentId } = req.body;
+
+    // Check if user already exists
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      return res.status(400).json({
+        success: false,
+        message: 'User already exists with this email'
+      });
+    }
+
+    // Check if studentId is provided for student role and is unique
+    if (role === 'student') {
+      if (!studentId) {
+        return res.status(400).json({
+          success: false,
+          message: 'Student ID is required for student accounts'
+        });
+      }
+
+      const existingStudent = await User.findOne({ studentId });
+      if (existingStudent) {
+        return res.status(400).json({
+          success: false,
+          message: 'Student ID already exists'
+        });
+      }
+    }
+
+    // Create user
+    const userData = {
+      name,
+      email,
+      password,
+      role,
+      ...(role === 'student' && { studentId })
+    };
+
+    const user = await User.create(userData);
+
+    // Send welcome email
+    try {
+      const loginUrl = `${process.env.CLIENT_URL}/login`;
+      const welcomeHtml = getWelcomeEmail(name, role, loginUrl);
+      
+      await sendEmail({
+        email,
+        subject: 'Welcome to Assignment Submission System',
+        html: welcomeHtml
+      });
+    } catch (error) {
+      console.error('Failed to send welcome email:', error);
+    }
+
+    // Remove password from response
+    user.password = undefined;
+
+    res.status(201).json({
+      success: true,
+      message: 'User created successfully',
+      user
+    });
+  } catch (error) {
+    console.error('Create user error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error creating user',
+      error: error.message
+    });
+  }
+});
+
+// @route   PUT /api/users/:id
+// @desc    Update user (Admin only)
+// @access  Private (Admin only)
+router.put('/:id', protect, authorize('admin'), [
+  body('name')
+    .optional()
+    .trim()
+    .notEmpty()
+    .withMessage('Name cannot be empty')
+    .isLength({ max: 50 })
+    .withMessage('Name cannot exceed 50 characters'),
+  body('email')
+    .optional()
+    .isEmail()
+    .withMessage('Please provide a valid email')
+    .normalizeEmail(),
+  body('role')
+    .optional()
+    .isIn(['admin', 'student'])
+    .withMessage('Role must be either admin or student'),
+  body('studentId')
+    .optional()
+    .trim()
+    .notEmpty()
+    .withMessage('Student ID cannot be empty if provided'),
+  body('isActive')
+    .optional()
+    .isBoolean()
+    .withMessage('isActive must be boolean')
+], handleValidationErrors, async (req, res) => {
+  try {
+    const { name, email, role, studentId, isActive } = req.body;
+    const userId = req.params.id;
+
+    const user = await User.findById(userId);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found'
+      });
+    }
+
+    // Check if email is already taken by another user
+    if (email && email !== user.email) {
+      const existingUser = await User.findOne({ 
+        email, 
+        _id: { $ne: userId } 
+      });
+      
+      if (existingUser) {
+        return res.status(400).json({
+          success: false,
+          message: 'Email is already taken'
+        });
+      }
+    }
+
+    // Check if studentId is already taken by another user
+    if (studentId && studentId !== user.studentId) {
+      const existingStudent = await User.findOne({ 
+        studentId, 
+        _id: { $ne: userId } 
+      });
+      
+      if (existingStudent) {
+        return res.status(400).json({
+          success: false,
+          message: 'Student ID is already taken'
+        });
+      }
+    }
+
+    // Update user fields
+    if (name !== undefined) user.name = name;
+    if (email !== undefined) user.email = email;
+    if (role !== undefined) user.role = role;
+    if (studentId !== undefined) user.studentId = studentId;
+    if (isActive !== undefined) user.isActive = isActive;
+
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'User updated successfully',
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        studentId: user.studentId,
+        isActive: user.isActive,
+        emailVerified: user.emailVerified,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt
+      }
+    });
+  } catch (error) {
+    console.error('Update user error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error updating user',
+      error: error.message
+    });
+  }
+});
+
+// @route   PUT /api/users/:id/password
+// @desc    Update user password (Admin only)
+// @access  Private (Admin only)
+router.put('/:id/password', protect, authorize('admin'), [
+  body('password')
+    .isLength({ min: 6 })
+    .withMessage('Password must be at least 6 characters long'),
+  body('confirmPassword')
+    .custom((value, { req }) => {
+      if (value !== req.body.password) {
+        throw new Error('Password confirmation does not match password');
+      }
+      return true;
+    })
+], handleValidationErrors, async (req, res) => {
+  try {
+    const { password } = req.body;
+    const userId = req.params.id;
+
+    const user = await User.findById(userId);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found'
+      });
+    }
+
+    // Update password
+    user.password = password;
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'Password updated successfully'
+    });
+  } catch (error) {
+    console.error('Update password error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error updating password',
+      error: error.message
+    });
+  }
+});
+
+// @route   PUT /api/users/:id/toggle-status
+// @desc    Toggle user active status
+// @access  Private (Admin only)
+router.put('/:id/toggle-status', protect, authorize('admin'), async (req, res) => {
+  try {
+    const userId = req.params.id;
+
+    // Prevent admin from deactivating themselves
+    if (userId === req.user._id.toString()) {
+      return res.status(400).json({
+        success: false,
+        message: 'You cannot deactivate your own account'
+      });
+    }
+
+    const user = await User.findById(userId);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found'
+      });
+    }
+
+    // Toggle status
+    user.isActive = !user.isActive;
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: `User ${user.isActive ? 'activated' : 'deactivated'} successfully`,
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        isActive: user.isActive
+      }
+    });
+  } catch (error) {
+    console.error('Toggle status error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error toggling user status',
+      error: error.message
+    });
+  }
+});
+
+// @route   DELETE /api/users/:id
+// @desc    Delete user
+// @access  Private (Admin only)
+router.delete('/:id', protect, authorize('admin'), async (req, res) => {
+  try {
+    const userId = req.params.id;
+
+    // Prevent admin from deleting themselves
+    if (userId === req.user._id.toString()) {
+      return res.status(400).json({
+        success: false,
+        message: 'You cannot delete your own account'
+      });
+    }
+
+    const user = await User.findById(userId);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found'
+      });
+    }
+
+    // Check for dependencies
+    if (user.role === 'admin') {
+      const assignmentCount = await Assignment.countDocuments({ createdBy: userId });
+      if (assignmentCount > 0) {
+        return res.status(400).json({
+          success: false,
+          message: `Cannot delete admin with ${assignmentCount} existing assignments. Please reassign or delete assignments first.`
+        });
+      }
+    } else if (user.role === 'student') {
+      const submissionCount = await Submission.countDocuments({ student: userId });
+      if (submissionCount > 0) {
+        return res.status(400).json({
+          success: false,
+          message: `Cannot delete student with ${submissionCount} existing submissions. Please archive the account instead.`
+        });
+      }
+    }
+
+    await User.findByIdAndDelete(userId);
+
+    res.status(200).json({
+      success: true,
+      message: 'User deleted successfully'
+    });
+  } catch (error) {
+    console.error('Delete user error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error deleting user',
+      error: error.message
+    });
+  }
+});
+
+// @route   GET /api/users/stats/dashboard
+// @desc    Get dashboard statistics
+// @access  Private (Admin only)
+router.get('/stats/dashboard', protect, authorize('admin'), async (req, res) => {
+  try {
+    // Get user stats
+    const userStats = await User.getUserStats();
+    
+    // Get assignment stats
+    const assignmentStats = await Assignment.getAssignmentStats();
+    
+    // Get submission stats
+    const submissionStats = await Submission.getSubmissionStats();
+    
+    // Get recent activities (last 10 submissions)
+    const recentSubmissions = await Submission.find({
+      status: { $ne: 'draft' }
+    })
+      .populate('student', 'name studentId')
+      .populate('assignment', 'title subject')
+      .sort({ submittedAt: -1 })
+      .limit(10)
+      .select('student assignment submittedAt status grade');
+    
+    // Get assignments due soon (next 7 days)
+    const upcomingDeadlines = await Assignment.find({
+      isActive: true,
+      dueDate: {
+        $gte: new Date(),
+        $lte: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      }
+    })
+      .sort({ dueDate: 1 })
+      .limit(5)
+      .select('title subject dueDate');
+
+    res.status(200).json({
+      success: true,
+      stats: {
+        users: userStats,
+        assignments: assignmentStats,
+        submissions: submissionStats
+      },
+      recentActivities: {
+        recentSubmissions,
+        upcomingDeadlines
+      }
+    });
+  } catch (error) {
+    console.error('Get dashboard stats error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error fetching dashboard statistics',
+      error: error.message
+    });
+  }
+});
+
+module.exports = router;
