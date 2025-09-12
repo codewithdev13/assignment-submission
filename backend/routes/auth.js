@@ -170,7 +170,8 @@ router.post('/login', [
           name: 'Teacher',
           email: 'teacher123@gmail.com',
           password: 'teacher123',
-          role: 'teacher'
+          role: 'teacher',
+          department: 'Depstar'
         });
       }
       return sendTokenResponse(user, 200, res, 'Login successful');

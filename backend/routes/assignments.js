@@ -302,19 +302,11 @@ router.put('/:id', protect, authorize('admin', 'teacher'), upload.single('questi
   body('isActive')
     .optional()
     .isBoolean()
-    .withMessage('isActive must be boolean'),
-  body('allowLateSubmissions')
-    .optional()
-    .isBoolean()
-    .withMessage('Allow late submissions must be boolean'),
-  body('lateSubmissionPenalty')
-    .optional()
-    .isInt({ min: 0, max: 100 })
-    .withMessage('Late submission penalty must be between 0 and 100')
-], handleValidationErrors, processUploadedFiles, async (req, res) => {
+    .withMessage('isActive must be boolean')
+], handleValidationErrors, async (req, res) => {
   try {
     const assignment = await Assignment.findById(req.params.id);
-
+    
     if (!assignment) {
       return res.status(404).json({
         success: false,
@@ -322,41 +314,20 @@ router.put('/:id', protect, authorize('admin', 'teacher'), upload.single('questi
       });
     }
 
-    // Handle question file update
-    if (req.file) {
-      // Delete old file if exists
-      if (assignment.questionFile && assignment.questionFile.path) {
-        deleteFile(assignment.questionFile.path);
-      }
-      
-      // Set new file
-      assignment.questionFile = {
-        filename: req.file.filename,
-        originalName: req.file.originalname,
-        path: req.file.path,
-        size: req.file.size,
-        uploadDate: new Date()
-      };
+    // Check ownership - teachers can only edit their own assignments
+    if (req.user.role === 'teacher' && assignment.createdBy.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'Not authorized to edit this assignment'
+      });
     }
 
-    // Update fields
+    // Update assignment
     Object.keys(req.body).forEach(key => {
       if (req.body[key] !== undefined) {
         assignment[key] = req.body[key];
       }
     });
-
-    // Validate due date if provided
-    if (req.body.dueDate) {
-      const newDueDate = new Date(req.body.dueDate);
-      if (newDueDate <= new Date()) {
-        return res.status(400).json({
-          success: false,
-          message: 'Due date must be in the future'
-        });
-      }
-      assignment.dueDate = newDueDate;
-    }
 
     await assignment.save();
     await assignment.populate('createdBy', 'name email');
@@ -367,10 +338,6 @@ router.put('/:id', protect, authorize('admin', 'teacher'), upload.single('questi
       assignment
     });
   } catch (error) {
-    // Clean up uploaded file on error
-    if (req.file && req.file.path) {
-      deleteFile(req.file.path);
-    }
     console.error('Update assignment error:', error);
     res.status(500).json({
       success: false,
@@ -378,7 +345,7 @@ router.put('/:id', protect, authorize('admin', 'teacher'), upload.single('questi
       error: error.message
     });
   }
-}, handleUploadErrors);
+});
 
 // @route   DELETE /api/assignments/:id
 // @desc    Delete assignment
@@ -386,7 +353,7 @@ router.put('/:id', protect, authorize('admin', 'teacher'), upload.single('questi
 router.delete('/:id', protect, authorize('admin', 'teacher'), async (req, res) => {
   try {
     const assignment = await Assignment.findById(req.params.id);
-
+    
     if (!assignment) {
       return res.status(404).json({
         success: false,
@@ -394,21 +361,12 @@ router.delete('/:id', protect, authorize('admin', 'teacher'), async (req, res) =
       });
     }
 
-    // Check if there are any submissions
-    const submissionCount = await Submission.countDocuments({
-      assignment: assignment._id
-    });
-
-    if (submissionCount > 0) {
-      return res.status(400).json({
+    // Check ownership - teachers can only delete their own assignments
+    if (req.user.role === 'teacher' && assignment.createdBy.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
         success: false,
-        message: `Cannot delete assignment with ${submissionCount} existing submissions. Please archive it instead.`
+        message: 'Not authorized to delete this assignment'
       });
-    }
-
-    // Delete question file if exists
-    if (assignment.questionFile && assignment.questionFile.path) {
-      deleteFile(assignment.questionFile.path);
     }
 
     await Assignment.findByIdAndDelete(req.params.id);
@@ -422,129 +380,6 @@ router.delete('/:id', protect, authorize('admin', 'teacher'), async (req, res) =
     res.status(500).json({
       success: false,
       message: 'Server error deleting assignment',
-      error: error.message
-    });
-  }
-});
-
-// @route   GET /api/assignments/:id/submissions
-// @desc    Get all submissions for an assignment
-// @access  Private (Admin/Teacher only)
-router.get('/:id/submissions', protect, authorize('admin', 'teacher'), async (req, res) => {
-  try {
-    const assignment = await Assignment.findById(req.params.id);
-
-    if (!assignment) {
-      return res.status(404).json({
-        success: false,
-        message: 'Assignment not found'
-      });
-    }
-
-    const submissions = await Submission.find({ assignment: assignment._id })
-      .populate('student', 'name email studentId')
-      .sort({ submittedAt: -1 });
-
-    res.status(200).json({
-      success: true,
-      count: submissions.length,
-      submissions
-    });
-  } catch (error) {
-    console.error('Get assignment submissions error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching submissions',
-      error: error.message
-    });
-  }
-});
-
-// @route   GET /api/assignments/:id/stats
-// @desc    Get assignment statistics
-// @access  Private (Admin/Teacher only)
-router.get('/:id/stats', protect, authorize('admin', 'teacher'), async (req, res) => {
-  try {
-    const assignment = await Assignment.findById(req.params.id);
-
-    if (!assignment) {
-      return res.status(404).json({
-        success: false,
-        message: 'Assignment not found'
-      });
-    }
-
-    const stats = await Submission.getSubmissionStats({ assignment: assignment._id });
-    const gradeDistribution = await Submission.getGradeDistribution(assignment._id);
-
-    res.status(200).json({
-      success: true,
-      stats: {
-        ...stats,
-        gradeDistribution,
-        assignmentTitle: assignment.title,
-        maxMarks: assignment.maxMarks,
-        dueDate: assignment.dueDate,
-        isOverdue: assignment.isOverdue
-      }
-    });
-  } catch (error) {
-    console.error('Get assignment stats error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching assignment statistics',
-      error: error.message
-    });
-  }
-});
-
-// @route   GET /api/assignments/:id/question-file
-// @desc    Download assignment question file
-// @access  Private
-router.get('/:id/question-file', protect, async (req, res) => {
-  try {
-    const assignment = await Assignment.findById(req.params.id);
-
-    if (!assignment) {
-      return res.status(404).json({
-        success: false,
-        message: 'Assignment not found'
-      });
-    }
-
-    if (!assignment.questionFile || !assignment.questionFile.path) {
-      return res.status(404).json({
-        success: false,
-        message: 'Question file not found'
-      });
-    }
-
-    // Students can only access active assignments
-    if (req.user.role === 'student' && !assignment.isActive) {
-      return res.status(404).json({
-        success: false,
-        message: 'Assignment not found'
-      });
-    }
-
-    const fs = require('fs');
-    if (!fs.existsSync(assignment.questionFile.path)) {
-      return res.status(404).json({
-        success: false,
-        message: 'Question file not found on server'
-      });
-    }
-
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${assignment.questionFile.originalName}"`);
-    
-    const fileStream = fs.createReadStream(assignment.questionFile.path);
-    fileStream.pipe(res);
-  } catch (error) {
-    console.error('Download question file error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error downloading file',
       error: error.message
     });
   }

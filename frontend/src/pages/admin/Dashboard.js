@@ -5,6 +5,7 @@ import { usersAPI, assignmentsAPI, submissionsAPI } from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import AssignmentList from '../../components/admin/AssignmentList';
 import AssignmentForm from '../../components/admin/AssignmentForm';
+import CreateAssignment from '../../components/admin/CreateAssignment';
 import SubmissionList from '../../components/admin/SubmissionList';
 import ViewOnlyUserList from '../../components/admin/ViewOnlyUserList';
 import Analytics from '../../components/admin/Analytics';
@@ -399,9 +400,9 @@ const AdminDashboard = () => {
     <div className="min-h-screen bg-gray-50">
       <Routes>
         <Route index element={isTeacher ? <TeacherOverview /> : <AdminOverview />} />
-        <Route path="/assignments" element={<AssignmentList />} />
-        <Route path="/assignments/new" element={<AssignmentForm mode="create" />} />
-        <Route path="/assignments/:id/edit" element={<AssignmentForm mode="edit" />} />
+        <Route path="assignments" element={<AssignmentList />} />
+        <Route path="assignments/create" element={<CreateAssignment />} />
+        <Route path="assignments/:id/edit" element={<AssignmentForm mode="edit" />} />
         <Route path="/submissions" element={<SubmissionList />} />
         <Route path="/users" element={<ViewOnlyUserList />} />
         <Route path="/analytics" element={<Analytics />} />

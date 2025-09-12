@@ -4,6 +4,8 @@ import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
 // Import pages
+import LandingPage from './pages/LandingPage';
+import AboutUs from './pages/AboutUs';
 import Login from './pages/auth/Login';
 import Register from './pages/auth/Register';
 import ForgotPassword from './pages/auth/ForgotPassword';
@@ -75,6 +77,10 @@ function App() {
         <div className="App">
           <AppLayout>
             <Routes>
+              {/* Landing Page */}
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/about" element={<AboutUs />} />
+              
               {/* Public Routes */}
               <Route path="/login" element={
                 <PublicRoute>
@@ -118,8 +124,8 @@ function App() {
                 </ProtectedRoute>
               } />
               
-              {/* Default Route */}
-              <Route path="/" element={
+              {/* Default redirect for authenticated users */}
+              <Route path="/dashboard-redirect" element={
                 <Navigate to="/login" />
               } />
               

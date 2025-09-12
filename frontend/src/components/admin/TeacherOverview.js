@@ -84,7 +84,8 @@ const TeacherOverview = () => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-cyan-50">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Teacher Dashboard</h1>
         <p className="mt-2 text-gray-600">Welcome back, {user?.name}! Here's your teaching overview.</p>
@@ -263,12 +264,12 @@ const TeacherOverview = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Link
             to="/teacher/assignments/create"
-            className="flex items-center space-x-3 p-4 bg-primary-50 rounded-lg hover:bg-primary-100 transition-colors"
+            className="flex items-center space-x-3 p-4 bg-gradient-to-r from-indigo-50 to-cyan-50 rounded-lg hover:from-indigo-100 hover:to-cyan-100 transition-all duration-200 border border-indigo-200"
           >
-            <FiPlus className="h-6 w-6 text-primary-600" />
+            <FiPlus className="h-6 w-6 text-indigo-600" />
             <div>
-              <p className="font-medium text-primary-900">New Assignment</p>
-              <p className="text-sm text-primary-700">Create a new assignment</p>
+              <p className="font-medium text-indigo-900">New Assignment</p>
+              <p className="text-sm text-indigo-700">Create a new assignment</p>
             </div>
           </Link>
 
@@ -305,6 +306,7 @@ const TeacherOverview = () => {
             </div>
           </Link>
         </div>
+      </div>
       </div>
     </div>
   );

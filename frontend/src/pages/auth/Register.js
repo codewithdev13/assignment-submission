@@ -100,7 +100,32 @@ const Register = () => {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-purple-50">
+      {/* Header */}
+      <nav className="bg-white/80 backdrop-blur-md shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex justify-between items-center h-16">
+            <Link to="/" className="flex items-center space-x-2">
+              <div className="bg-gradient-to-r from-blue-600 to-purple-600 text-white p-2 rounded-lg">
+                <FiBook className="h-6 w-6" />
+              </div>
+              <span className="text-xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+                Assignment Hub
+              </span>
+            </Link>
+            <div className="flex items-center space-x-4">
+              <Link to="/" className="text-gray-700 hover:text-blue-600 font-medium transition-colors">
+                Home
+              </Link>
+              <Link to="/login" className="bg-gradient-to-r from-blue-600 to-purple-600 text-white px-4 py-2 rounded-lg hover:shadow-lg transition-all duration-300">
+                Login
+              </Link>
+            </div>
+          </div>
+        </div>
+      </nav>
+
+      <div className="flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8" style={{minHeight: 'calc(100vh - 200px)'}}>
       <div className="max-w-md w-full space-y-8">
         {/* Header */}
         <div className="text-center">
@@ -353,6 +378,29 @@ const Register = () => {
           </div>
         </form>
       </div>
+      </div>
+
+      {/* Footer */}
+      <footer className="bg-gray-900 text-white py-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col md:flex-row justify-between items-center">
+            <div className="flex items-center space-x-2 mb-4 md:mb-0">
+              <div className="bg-gradient-to-r from-blue-600 to-purple-600 text-white p-2 rounded-lg">
+                <FiBook className="h-5 w-5" />
+              </div>
+              <span className="text-lg font-bold">Assignment Hub</span>
+            </div>
+            <div className="flex space-x-6 text-sm">
+              <Link to="/" className="hover:text-blue-400 transition-colors">Home</Link>
+              <button className="hover:text-blue-400 transition-colors">Help</button>
+              <button className="hover:text-blue-400 transition-colors">Contact</button>
+            </div>
+          </div>
+          <div className="border-t border-gray-800 mt-6 pt-6 text-center text-gray-400 text-sm">
+            <p>&copy; 2024 Assignment Hub. All rights reserved.</p>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 };
