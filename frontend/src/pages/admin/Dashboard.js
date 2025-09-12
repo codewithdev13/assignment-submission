@@ -6,8 +6,9 @@ import LoadingSpinner from '../../components/common/LoadingSpinner';
 import AssignmentList from '../../components/admin/AssignmentList';
 import AssignmentForm from '../../components/admin/AssignmentForm';
 import SubmissionList from '../../components/admin/SubmissionList';
-import UserList from '../../components/admin/UserList';
+import ViewOnlyUserList from '../../components/admin/ViewOnlyUserList';
 import Analytics from '../../components/admin/Analytics';
+import TeacherOverview from '../../components/admin/TeacherOverview';
 import { 
   FiUsers, 
   FiFileText, 
@@ -113,7 +114,7 @@ const AdminOverview = () => {
       {/* Welcome Section */}
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">
-          Admin Dashboard
+          {user?.role === 'teacher' ? 'Teacher Dashboard' : 'Admin Dashboard'}
         </h1>
         <p className="mt-2 text-gray-600">
           Welcome back, {user?.name}! Here's your system overview.
@@ -391,17 +392,20 @@ const AdminOverview = () => {
 
 // Main Admin Dashboard Component
 const AdminDashboard = () => {
+  const { user } = useAuth();
+  const isTeacher = user?.role === 'teacher';
+  
   return (
     <div className="min-h-screen bg-gray-50">
       <Routes>
-        <Route path="/" element={<AdminOverview />} />
+        <Route index element={isTeacher ? <TeacherOverview /> : <AdminOverview />} />
         <Route path="/assignments" element={<AssignmentList />} />
         <Route path="/assignments/new" element={<AssignmentForm mode="create" />} />
         <Route path="/assignments/:id/edit" element={<AssignmentForm mode="edit" />} />
         <Route path="/submissions" element={<SubmissionList />} />
-        <Route path="/users" element={<UserList />} />
+        <Route path="/users" element={<ViewOnlyUserList />} />
         <Route path="/analytics" element={<Analytics />} />
-        <Route path="*" element={<Navigate to="/admin" />} />
+        <Route path="*" element={<Navigate to="/teacher" replace />} />
       </Routes>
     </div>
   );

@@ -23,8 +23,8 @@ const handleValidationErrors = (req, res, next) => {
 
 // @route   GET /api/users
 // @desc    Get all users with pagination and filtering
-// @access  Private (Admin only)
-router.get('/', protect, authorize('admin'), [
+// @access  Private (Admin/Teacher only)
+router.get('/', protect, authorize('admin', 'teacher'), [
   query('page')
     .optional()
     .isInt({ min: 1 })
@@ -35,8 +35,12 @@ router.get('/', protect, authorize('admin'), [
     .withMessage('Limit must be between 1 and 100'),
   query('role')
     .optional()
-    .isIn(['admin', 'student', 'all'])
-    .withMessage('Role must be admin, student, or all'),
+    .custom((value) => {
+      if (value && !['admin', 'teacher', 'student', 'all'].includes(value)) {
+        throw new Error('Role must be admin, teacher, student, or all');
+      }
+      return true;
+    }),
   query('status')
     .optional()
     .isIn(['active', 'inactive', 'all'])
@@ -106,8 +110,8 @@ router.get('/', protect, authorize('admin'), [
 // @access  Private (Admin only or own profile)
 router.get('/:id', protect, async (req, res) => {
   try {
-    // Admin can view any user, students can only view their own profile
-    if (req.user.role !== 'admin' && req.user._id.toString() !== req.params.id) {
+    // Admin and teacher can view any user, students can only view their own profile
+    if (req.user.role !== 'admin' && req.user.role !== 'teacher' && req.user._id.toString() !== req.params.id) {
       return res.status(403).json({
         success: false,
         message: 'Not authorized to access this user profile'
@@ -129,9 +133,9 @@ router.get('/:id', protect, async (req, res) => {
       submissionStats = await Submission.getSubmissionStats({ student: user._id });
     }
 
-    // Get assignment stats if admin
+    // Get assignment stats if admin or teacher
     let assignmentStats = null;
-    if (user.role === 'admin') {
+    if (user.role === 'admin' || user.role === 'teacher') {
       assignmentStats = await Assignment.getAssignmentStats(user._id);
     }
 
@@ -171,13 +175,17 @@ router.post('/', protect, authorize('admin'), [
     .isLength({ min: 6 })
     .withMessage('Password must be at least 6 characters long'),
   body('role')
-    .isIn(['admin', 'student'])
-    .withMessage('Role must be either admin or student'),
+    .isIn(['admin', 'teacher', 'student'])
+    .withMessage('Role must be admin, teacher, or student'),
   body('studentId')
     .optional()
+    .trim(),
+  body('department')
+    .optional()
+    .trim(),
+  body('branch')
+    .optional()
     .trim()
-    .notEmpty()
-    .withMessage('Student ID cannot be empty if provided')
 ], handleValidationErrors, async (req, res) => {
   try {
     const { name, email, password, role, studentId } = req.body;
@@ -192,14 +200,7 @@ router.post('/', protect, authorize('admin'), [
     }
 
     // Check if studentId is provided for student role and is unique
-    if (role === 'student') {
-      if (!studentId) {
-        return res.status(400).json({
-          success: false,
-          message: 'Student ID is required for student accounts'
-        });
-      }
-
+    if (role === 'student' && studentId) {
       const existingStudent = await User.findOne({ studentId });
       if (existingStudent) {
         return res.status(400).json({
@@ -214,9 +215,17 @@ router.post('/', protect, authorize('admin'), [
       name,
       email,
       password,
-      role,
-      ...(role === 'student' && { studentId })
+      role
     };
+    
+    // Add role-specific fields
+    if (role === 'student') {
+      if (studentId) userData.studentId = studentId;
+      if (req.body.department) userData.department = req.body.department;
+      if (req.body.branch) userData.branch = req.body.branch;
+    } else if (role === 'teacher') {
+      if (req.body.department) userData.department = req.body.department;
+    }
 
     const user = await User.create(userData);
 
@@ -270,8 +279,8 @@ router.put('/:id', protect, authorize('admin'), [
     .normalizeEmail(),
   body('role')
     .optional()
-    .isIn(['admin', 'student'])
-    .withMessage('Role must be either admin or student'),
+    .isIn(['admin', 'teacher', 'student'])
+    .withMessage('Role must be admin, teacher, or student'),
   body('studentId')
     .optional()
     .trim()
@@ -405,6 +414,43 @@ router.put('/:id/password', protect, authorize('admin'), [
   }
 });
 
+// @route   PUT /api/users/:id/reset-password
+// @desc    Reset user password (Admin only)
+// @access  Private (Admin only)
+router.put('/:id/reset-password', protect, authorize('admin'), [
+  body('newPassword')
+    .isLength({ min: 6 })
+    .withMessage('Password must be at least 6 characters long')
+], handleValidationErrors, async (req, res) => {
+  try {
+    const { newPassword } = req.body;
+    const userId = req.params.id;
+
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found'
+      });
+    }
+
+    user.password = newPassword;
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'Password reset successfully'
+    });
+  } catch (error) {
+    console.error('Reset password error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error resetting password',
+      error: error.message
+    });
+  }
+});
+
 // @route   PUT /api/users/:id/toggle-status
 // @desc    Toggle user active status
 // @access  Private (Admin only)
@@ -479,12 +525,12 @@ router.delete('/:id', protect, authorize('admin'), async (req, res) => {
     }
 
     // Check for dependencies
-    if (user.role === 'admin') {
+    if (user.role === 'admin' || user.role === 'teacher') {
       const assignmentCount = await Assignment.countDocuments({ createdBy: userId });
       if (assignmentCount > 0) {
         return res.status(400).json({
           success: false,
-          message: `Cannot delete admin with ${assignmentCount} existing assignments. Please reassign or delete assignments first.`
+          message: `Cannot delete ${user.role} with ${assignmentCount} existing assignments. Please reassign or delete assignments first.`
         });
       }
     } else if (user.role === 'student') {
@@ -515,8 +561,8 @@ router.delete('/:id', protect, authorize('admin'), async (req, res) => {
 
 // @route   GET /api/users/stats/dashboard
 // @desc    Get dashboard statistics
-// @access  Private (Admin only)
-router.get('/stats/dashboard', protect, authorize('admin'), async (req, res) => {
+// @access  Private (Admin/Teacher only)
+router.get('/stats/dashboard', protect, authorize('admin', 'teacher'), async (req, res) => {
   try {
     // Get user stats
     const userStats = await User.getUserStats();

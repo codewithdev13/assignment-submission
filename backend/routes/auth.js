@@ -40,16 +40,24 @@ router.post('/register', [
     .withMessage('Password must be at least 6 characters long'),
   body('role')
     .optional()
-    .isIn(['admin', 'student'])
-    .withMessage('Role must be either admin or student'),
+    .isIn(['student'])
+    .withMessage('Only student registration is allowed'),
   body('studentId')
     .optional()
     .trim()
     .notEmpty()
-    .withMessage('Student ID cannot be empty if provided')
+    .withMessage('Student ID cannot be empty if provided'),
+  body('department')
+    .optional()
+    .isIn(['Depstar', 'Cspit'])
+    .withMessage('Department must be either Depstar or Cspit'),
+  body('branch')
+    .optional()
+    .isIn(['CSE', 'IT', 'CE', 'AIML'])
+    .withMessage('Branch must be one of CSE, IT, CE, or AIML')
 ], handleValidationErrors, async (req, res) => {
   try {
-    const { name, email, password, role = 'student', studentId } = req.body;
+    const { name, email, password, role = 'student', studentId, department, branch } = req.body;
 
     // Check if user already exists
     const existingUser = await User.findOne({ email });
@@ -60,12 +68,24 @@ router.post('/register', [
       });
     }
 
-    // Check if studentId is provided for student role and is unique
+    // Check if studentId, department, and branch are provided for student role
     if (role === 'student') {
       if (!studentId) {
         return res.status(400).json({
           success: false,
           message: 'Student ID is required for student accounts'
+        });
+      }
+      if (!department) {
+        return res.status(400).json({
+          success: false,
+          message: 'Department is required for student accounts'
+        });
+      }
+      if (!branch) {
+        return res.status(400).json({
+          success: false,
+          message: 'Branch is required for student accounts'
         });
       }
 
@@ -84,7 +104,7 @@ router.post('/register', [
       email,
       password,
       role,
-      ...(role === 'student' && { studentId })
+      ...(role === 'student' && { studentId, department, branch })
     });
 
     // Send welcome email
@@ -128,10 +148,46 @@ router.post('/login', [
   try {
     const { email, password } = req.body;
 
-    // Check for user and include password
+    // Check for admin credentials
+    if (email === 'admin123@gmail.com' && password === 'admin123') {
+      let user = await User.findOne({ email: 'admin123@gmail.com' });
+      if (!user) {
+        user = await User.create({
+          name: 'Admin',
+          email: 'admin123@gmail.com',
+          password: 'admin123',
+          role: 'admin'
+        });
+      }
+      return sendTokenResponse(user, 200, res, 'Login successful');
+    }
+
+    // Check for teacher credentials
+    if (email === 'teacher123@gmail.com' && password === 'teacher123') {
+      let user = await User.findOne({ email: 'teacher123@gmail.com' });
+      if (!user) {
+        user = await User.create({
+          name: 'Teacher',
+          email: 'teacher123@gmail.com',
+          password: 'teacher123',
+          role: 'teacher'
+        });
+      }
+      return sendTokenResponse(user, 200, res, 'Login successful');
+    }
+
+    // For non-admin logins, check for user and include password
     const user = await User.findOne({ email }).select('+password');
 
     if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid credentials'
+      });
+    }
+
+    // Prevent admin role login except for specific credentials
+    if (user.role === 'admin' && email !== 'admin123@gmail.com') {
       return res.status(401).json({
         success: false,
         message: 'Invalid credentials'
@@ -182,6 +238,8 @@ router.get('/me', protect, async (req, res) => {
         email: user.email,
         role: user.role,
         studentId: user.studentId,
+        department: user.department,
+        branch: user.branch,
         isActive: user.isActive,
         emailVerified: user.emailVerified,
         createdAt: user.createdAt,

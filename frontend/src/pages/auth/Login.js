@@ -57,7 +57,8 @@ const Login = () => {
 
     const result = await login(formData);
     if (result.success) {
-      const redirectPath = result.user.role === 'admin' ? '/admin' : '/dashboard';
+      const redirectPath = result.user.role === 'admin' ? '/admin' : 
+                          result.user.role === 'teacher' ? '/teacher' : '/dashboard';
       navigate(redirectPath);
     }
   };
@@ -80,6 +81,7 @@ const Login = () => {
           <p className="mt-2 text-sm text-gray-600">
             Assignment Management System
           </p>
+
         </div>
 
         {/* Login Form */}
@@ -184,7 +186,7 @@ const Login = () => {
           {/* Register Link */}
           <div className="text-center">
             <p className="text-sm text-gray-600">
-              Don't have an account?{' '}
+              Student without an account?{' '}
               <Link
                 to="/register"
                 className="font-medium text-primary-600 hover:text-primary-500"

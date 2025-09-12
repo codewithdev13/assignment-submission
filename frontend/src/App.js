@@ -9,12 +9,13 @@ import Register from './pages/auth/Register';
 import ForgotPassword from './pages/auth/ForgotPassword';
 import ResetPassword from './pages/auth/ResetPassword';
 import AdminDashboard from './pages/admin/Dashboard';
+import SuperAdminDashboard from './pages/admin/SuperAdminDashboard';
 import StudentDashboard from './pages/student/Dashboard';
 import LoadingSpinner from './components/common/LoadingSpinner';
 import Navbar from './components/common/Navbar';
 
 // Protected Route Component
-const ProtectedRoute = ({ children, adminOnly = false }) => {
+const ProtectedRoute = ({ children, adminOnly = false, teacherOnly = false }) => {
   const { isAuthenticated, user, loading } = useAuth();
 
   if (loading) {
@@ -26,6 +27,10 @@ const ProtectedRoute = ({ children, adminOnly = false }) => {
   }
 
   if (adminOnly && user?.role !== 'admin') {
+    return <Navigate to="/dashboard" />;
+  }
+
+  if (teacherOnly && user?.role !== 'teacher') {
     return <Navigate to="/dashboard" />;
   }
 
@@ -41,7 +46,9 @@ const PublicRoute = ({ children }) => {
   }
 
   if (isAuthenticated) {
-    return <Navigate to={user?.role === 'admin' ? '/admin' : '/dashboard'} />;
+    const redirectPath = user?.role === 'admin' ? '/admin' : 
+                        user?.role === 'teacher' ? '/teacher' : '/dashboard';
+    return <Navigate to={redirectPath} />;
   }
 
   return children;
@@ -93,6 +100,13 @@ function App() {
               {/* Protected Routes - Admin */}
               <Route path="/admin/*" element={
                 <ProtectedRoute adminOnly>
+                  <SuperAdminDashboard />
+                </ProtectedRoute>
+              } />
+              
+              {/* Protected Routes - Teacher */}
+              <Route path="/teacher/*" element={
+                <ProtectedRoute teacherOnly>
                   <AdminDashboard />
                 </ProtectedRoute>
               } />

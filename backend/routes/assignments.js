@@ -3,6 +3,8 @@ const { body, validationResult, query } = require('express-validator');
 const Assignment = require('../models/Assignment');
 const Submission = require('../models/Submission');
 const { protect, authorize } = require('../middleware/auth');
+const { upload, handleUploadErrors, processUploadedFiles, deleteFile } = require('../middleware/upload');
+const path = require('path');
 
 const router = express.Router();
 
@@ -153,8 +155,8 @@ router.get('/:id', protect, async (req, res) => {
 
 // @route   POST /api/assignments
 // @desc    Create new assignment
-// @access  Private (Admin only)
-router.post('/', protect, authorize('admin'), [
+// @access  Private (Admin/Teacher only)
+router.post('/', protect, authorize('admin', 'teacher'), upload.single('questionFile'), [
   body('title')
     .trim()
     .notEmpty()
@@ -207,13 +209,24 @@ router.post('/', protect, authorize('admin'), [
     .optional()
     .isInt({ min: 0, max: 100 })
     .withMessage('Late submission penalty must be between 0 and 100')
-], handleValidationErrors, async (req, res) => {
+], handleValidationErrors, processUploadedFiles, async (req, res) => {
   try {
     const assignmentData = {
       ...req.body,
       createdBy: req.user._id,
       dueDate: new Date(req.body.dueDate)
     };
+
+    // Add question file if uploaded
+    if (req.file) {
+      assignmentData.questionFile = {
+        filename: req.file.filename,
+        originalName: req.file.originalname,
+        path: req.file.path,
+        size: req.file.size,
+        uploadDate: new Date()
+      };
+    }
 
     const assignment = await Assignment.create(assignmentData);
     
@@ -225,6 +238,10 @@ router.post('/', protect, authorize('admin'), [
       assignment
     });
   } catch (error) {
+    // Clean up uploaded file on error
+    if (req.file && req.file.path) {
+      deleteFile(req.file.path);
+    }
     console.error('Create assignment error:', error);
     res.status(500).json({
       success: false,
@@ -232,12 +249,12 @@ router.post('/', protect, authorize('admin'), [
       error: error.message
     });
   }
-});
+}, handleUploadErrors);
 
 // @route   PUT /api/assignments/:id
 // @desc    Update assignment
-// @access  Private (Admin only)
-router.put('/:id', protect, authorize('admin'), [
+// @access  Private (Admin/Teacher only)
+router.put('/:id', protect, authorize('admin', 'teacher'), upload.single('questionFile'), [
   body('title')
     .optional()
     .trim()
@@ -294,7 +311,7 @@ router.put('/:id', protect, authorize('admin'), [
     .optional()
     .isInt({ min: 0, max: 100 })
     .withMessage('Late submission penalty must be between 0 and 100')
-], handleValidationErrors, async (req, res) => {
+], handleValidationErrors, processUploadedFiles, async (req, res) => {
   try {
     const assignment = await Assignment.findById(req.params.id);
 
@@ -303,6 +320,23 @@ router.put('/:id', protect, authorize('admin'), [
         success: false,
         message: 'Assignment not found'
       });
+    }
+
+    // Handle question file update
+    if (req.file) {
+      // Delete old file if exists
+      if (assignment.questionFile && assignment.questionFile.path) {
+        deleteFile(assignment.questionFile.path);
+      }
+      
+      // Set new file
+      assignment.questionFile = {
+        filename: req.file.filename,
+        originalName: req.file.originalname,
+        path: req.file.path,
+        size: req.file.size,
+        uploadDate: new Date()
+      };
     }
 
     // Update fields
@@ -333,6 +367,10 @@ router.put('/:id', protect, authorize('admin'), [
       assignment
     });
   } catch (error) {
+    // Clean up uploaded file on error
+    if (req.file && req.file.path) {
+      deleteFile(req.file.path);
+    }
     console.error('Update assignment error:', error);
     res.status(500).json({
       success: false,
@@ -340,12 +378,12 @@ router.put('/:id', protect, authorize('admin'), [
       error: error.message
     });
   }
-});
+}, handleUploadErrors);
 
 // @route   DELETE /api/assignments/:id
 // @desc    Delete assignment
-// @access  Private (Admin only)
-router.delete('/:id', protect, authorize('admin'), async (req, res) => {
+// @access  Private (Admin/Teacher only)
+router.delete('/:id', protect, authorize('admin', 'teacher'), async (req, res) => {
   try {
     const assignment = await Assignment.findById(req.params.id);
 
@@ -368,6 +406,11 @@ router.delete('/:id', protect, authorize('admin'), async (req, res) => {
       });
     }
 
+    // Delete question file if exists
+    if (assignment.questionFile && assignment.questionFile.path) {
+      deleteFile(assignment.questionFile.path);
+    }
+
     await Assignment.findByIdAndDelete(req.params.id);
 
     res.status(200).json({
@@ -386,8 +429,8 @@ router.delete('/:id', protect, authorize('admin'), async (req, res) => {
 
 // @route   GET /api/assignments/:id/submissions
 // @desc    Get all submissions for an assignment
-// @access  Private (Admin only)
-router.get('/:id/submissions', protect, authorize('admin'), async (req, res) => {
+// @access  Private (Admin/Teacher only)
+router.get('/:id/submissions', protect, authorize('admin', 'teacher'), async (req, res) => {
   try {
     const assignment = await Assignment.findById(req.params.id);
 
@@ -419,8 +462,8 @@ router.get('/:id/submissions', protect, authorize('admin'), async (req, res) => 
 
 // @route   GET /api/assignments/:id/stats
 // @desc    Get assignment statistics
-// @access  Private (Admin only)
-router.get('/:id/stats', protect, authorize('admin'), async (req, res) => {
+// @access  Private (Admin/Teacher only)
+router.get('/:id/stats', protect, authorize('admin', 'teacher'), async (req, res) => {
   try {
     const assignment = await Assignment.findById(req.params.id);
 
@@ -450,6 +493,58 @@ router.get('/:id/stats', protect, authorize('admin'), async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Server error fetching assignment statistics',
+      error: error.message
+    });
+  }
+});
+
+// @route   GET /api/assignments/:id/question-file
+// @desc    Download assignment question file
+// @access  Private
+router.get('/:id/question-file', protect, async (req, res) => {
+  try {
+    const assignment = await Assignment.findById(req.params.id);
+
+    if (!assignment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Assignment not found'
+      });
+    }
+
+    if (!assignment.questionFile || !assignment.questionFile.path) {
+      return res.status(404).json({
+        success: false,
+        message: 'Question file not found'
+      });
+    }
+
+    // Students can only access active assignments
+    if (req.user.role === 'student' && !assignment.isActive) {
+      return res.status(404).json({
+        success: false,
+        message: 'Assignment not found'
+      });
+    }
+
+    const fs = require('fs');
+    if (!fs.existsSync(assignment.questionFile.path)) {
+      return res.status(404).json({
+        success: false,
+        message: 'Question file not found on server'
+      });
+    }
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${assignment.questionFile.originalName}"`);
+    
+    const fileStream = fs.createReadStream(assignment.questionFile.path);
+    fileStream.pipe(res);
+  } catch (error) {
+    console.error('Download question file error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error downloading file',
       error: error.message
     });
   }

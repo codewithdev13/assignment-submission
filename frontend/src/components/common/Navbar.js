@@ -14,7 +14,7 @@ import {
 } from 'react-icons/fi';
 
 const Navbar = () => {
-  const { user, logout, isAdmin } = useAuth();
+  const { user, logout, isAdmin, isTeacher } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -27,9 +27,16 @@ const Navbar = () => {
   // Navigation items based on role
   const adminNavItems = [
     { name: 'Dashboard', href: '/admin', icon: FiHome },
-    { name: 'Assignments', href: '/admin/assignments', icon: FiFileText },
-    { name: 'Submissions', href: '/admin/submissions', icon: FiUpload },
-    { name: 'Users', href: '/admin/users', icon: FiUsers },
+    { name: 'Manage Users', href: '/admin/users', icon: FiUsers },
+    { name: 'View Assignments', href: '/admin/assignments', icon: FiFileText },
+    { name: 'View Submissions', href: '/admin/submissions', icon: FiUpload },
+  ];
+
+  const teacherNavItems = [
+    { name: 'Dashboard', href: '/teacher', icon: FiHome },
+    { name: 'View Students', href: '/teacher/users', icon: FiUsers },
+    { name: 'Assignments', href: '/teacher/assignments', icon: FiFileText },
+    { name: 'Submissions', href: '/teacher/submissions', icon: FiUpload },
   ];
 
   const studentNavItems = [
@@ -38,12 +45,13 @@ const Navbar = () => {
     { name: 'My Submissions', href: '/dashboard/submissions', icon: FiUpload },
   ];
 
-  const navItems = isAdmin() ? adminNavItems : studentNavItems;
+  const navItems = isAdmin() ? adminNavItems : isTeacher() ? teacherNavItems : studentNavItems;
 
   const isActivePath = (path) => {
     if (path === '/admin' && location.pathname === '/admin') return true;
+    if (path === '/teacher' && location.pathname === '/teacher') return true;
     if (path === '/dashboard' && location.pathname === '/dashboard') return true;
-    return location.pathname.startsWith(path) && path !== '/admin' && path !== '/dashboard';
+    return location.pathname.startsWith(path) && path !== '/admin' && path !== '/teacher' && path !== '/dashboard';
   };
 
   return (
@@ -52,7 +60,7 @@ const Navbar = () => {
         <div className="flex justify-between h-16">
           {/* Logo and brand */}
           <div className="flex items-center">
-            <Link to={isAdmin() ? "/admin" : "/dashboard"} className="flex items-center space-x-2">
+            <Link to={isAdmin() ? "/admin" : isTeacher() ? "/teacher" : "/dashboard"} className="flex items-center space-x-2">
               <div className="bg-primary-600 text-white p-2 rounded-lg">
                 <FiBook className="h-6 w-6" />
               </div>

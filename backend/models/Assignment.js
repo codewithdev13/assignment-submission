@@ -73,6 +73,16 @@ const assignmentSchema = new mongoose.Schema({
     default: 0,
     min: [0, 'Late submission penalty cannot be negative'],
     max: [100, 'Late submission penalty cannot exceed 100%']
+  },
+  questionFile: {
+    filename: String,
+    originalName: String,
+    path: String,
+    size: Number,
+    uploadDate: {
+      type: Date,
+      default: Date.now
+    }
   }
 }, {
   timestamps: true,

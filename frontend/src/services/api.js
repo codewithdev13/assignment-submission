@@ -97,6 +97,7 @@ export const usersAPI = {
   create: (userData) => api.post('/users', userData),
   update: (id, userData) => api.put(`/users/${id}`, userData),
   updatePassword: (id, passwordData) => api.put(`/users/${id}/password`, passwordData),
+  resetPassword: (id, passwordData) => api.put(`/users/${id}/reset-password`, passwordData),
   toggleStatus: (id) => api.put(`/users/${id}/toggle-status`),
   delete: (id) => api.delete(`/users/${id}`),
   getDashboardStats: () => api.get('/users/stats/dashboard'),
@@ -107,7 +108,21 @@ export const assignmentsAPI = {
   getAll: (params = {}) => api.get('/assignments', { params }),
   getById: (id) => api.get(`/assignments/${id}`),
   create: (assignmentData) => api.post('/assignments', assignmentData),
+  createWithFile: (formData) => {
+    return api.post('/assignments', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+  },
   update: (id, assignmentData) => api.put(`/assignments/${id}`, assignmentData),
+  updateWithFile: (id, formData) => {
+    return api.put(`/assignments/${id}`, formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+  },
   delete: (id) => api.delete(`/assignments/${id}`),
   getSubmissions: (id) => api.get(`/assignments/${id}/submissions`),
   getStats: (id) => api.get(`/assignments/${id}/stats`),

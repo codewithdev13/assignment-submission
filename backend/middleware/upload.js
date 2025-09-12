@@ -39,6 +39,17 @@ const storage = multer.diskStorage({
 
 // File filter function
 const fileFilter = (req, file, cb) => {
+  // For question files, only allow PDF
+  if (file.fieldname === 'questionFile') {
+    const ext = path.extname(file.originalname).toLowerCase().replace('.', '');
+    if (ext === 'pdf') {
+      cb(null, true);
+    } else {
+      cb(new Error('Question files must be PDF format'), false);
+    }
+    return;
+  }
+  
   // Get allowed file types from assignment or use defaults
   const allowedTypes = req.assignment?.allowedFileTypes || ['pdf', 'doc', 'docx', 'txt', 'jpg', 'jpeg', 'png'];
   

@@ -63,11 +63,11 @@ exports.authorize = (...roles) => {
   };
 };
 
-// Check if user owns resource or is admin
+// Check if user owns resource or is admin/teacher
 exports.checkOwnership = (resourceUserId) => {
   return (req, res, next) => {
-    // Admin can access all resources
-    if (req.user.role === 'admin') {
+    // Admin and teacher can access all resources
+    if (req.user.role === 'admin' || req.user.role === 'teacher') {
       return next();
     }
 

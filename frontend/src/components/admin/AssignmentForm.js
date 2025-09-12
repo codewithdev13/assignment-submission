@@ -21,6 +21,7 @@ const AssignmentForm = ({ mode = 'create' }) => {
     allowLateSubmissions: false,
     lateSubmissionPenalty: 0
   });
+  const [questionFile, setQuestionFile] = useState(null);
   const [errors, setErrors] = useState({});
 
   useEffect(() => {
@@ -39,6 +40,11 @@ const AssignmentForm = ({ mode = 'create' }) => {
         ...assignment,
         dueDate: new Date(assignment.dueDate).toISOString().slice(0, 16)
       });
+      
+      // Set existing question file info if available
+      if (assignment.questionFile) {
+        setQuestionFile({ existing: true, ...assignment.questionFile });
+      }
     } catch (error) {
       toast.error('Failed to fetch assignment');
       navigate('/admin/assignments');
@@ -69,6 +75,27 @@ const AssignmentForm = ({ mode = 'create' }) => {
     }));
   };
 
+  const handleFileChange = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (file.type !== 'application/pdf') {
+        setErrors(prev => ({ ...prev, questionFile: 'Only PDF files are allowed' }));
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        setErrors(prev => ({ ...prev, questionFile: 'File size must be less than 10MB' }));
+        return;
+      }
+      setQuestionFile(file);
+      setErrors(prev => ({ ...prev, questionFile: '' }));
+    }
+  };
+
+  const removeFile = () => {
+    setQuestionFile(null);
+    setErrors(prev => ({ ...prev, questionFile: '' }));
+  };
+
   const validateForm = () => {
     const newErrors = {};
 
@@ -93,18 +120,31 @@ const AssignmentForm = ({ mode = 'create' }) => {
     try {
       setLoading(true);
       
-      const submitData = {
-        ...formData,
-        maxMarks: parseInt(formData.maxMarks),
-        maxFileSize: parseInt(formData.maxFileSize),
-        lateSubmissionPenalty: parseInt(formData.lateSubmissionPenalty)
-      };
+      const formDataToSend = new FormData();
+      
+      // Add form fields
+      Object.keys(formData).forEach(key => {
+        if (key === 'allowedFileTypes') {
+          formDataToSend.append(key, JSON.stringify(formData[key]));
+        } else {
+          formDataToSend.append(key, formData[key]);
+        }
+      });
+      
+      formDataToSend.append('maxMarks', parseInt(formData.maxMarks));
+      formDataToSend.append('maxFileSize', parseInt(formData.maxFileSize));
+      formDataToSend.append('lateSubmissionPenalty', parseInt(formData.lateSubmissionPenalty));
+      
+      // Add question file if selected
+      if (questionFile && !questionFile.existing) {
+        formDataToSend.append('questionFile', questionFile);
+      }
 
       if (mode === 'create') {
-        await assignmentsAPI.create(submitData);
+        await assignmentsAPI.createWithFile(formDataToSend);
         toast.success('Assignment created successfully');
       } else {
-        await assignmentsAPI.update(id, submitData);
+        await assignmentsAPI.updateWithFile(id, formDataToSend);
         toast.success('Assignment updated successfully');
       }
       
@@ -180,6 +220,40 @@ const AssignmentForm = ({ mode = 'create' }) => {
               placeholder="Detailed instructions for students..."
             />
             {errors.instructions && <p className="form-error">{errors.instructions}</p>}
+          </div>
+
+          <div>
+            <label className="form-label">Question File (PDF)</label>
+            <div className="mt-2">
+              {questionFile ? (
+                <div className="flex items-center justify-between p-3 bg-gray-50 border border-gray-300 rounded-md">
+                  <div className="flex items-center">
+                    <span className="text-sm text-gray-700">
+                      {questionFile.existing ? questionFile.originalName : questionFile.name}
+                    </span>
+                    <span className="ml-2 text-xs text-gray-500">
+                      ({questionFile.existing ? (questionFile.size / 1024 / 1024).toFixed(2) : (questionFile.size / 1024 / 1024).toFixed(2)} MB)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={removeFile}
+                    className="text-red-600 hover:text-red-800"
+                  >
+                    <FiX className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : (
+                <input
+                  type="file"
+                  accept=".pdf"
+                  onChange={handleFileChange}
+                  className="form-input"
+                />
+              )}
+              {errors.questionFile && <p className="form-error">{errors.questionFile}</p>}
+              <p className="mt-1 text-sm text-gray-500">Upload a PDF file with assignment questions (optional, max 10MB)</p>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

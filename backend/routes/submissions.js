@@ -100,8 +100,8 @@ router.get('/', protect, [
     if (req.user.role === 'student') {
       // Students can only see their own submissions
       query.student = req.user._id;
-    } else if (req.user.role === 'admin') {
-      // Admins can see all submissions
+    } else if (req.user.role === 'admin' || req.user.role === 'teacher') {
+      // Admins and teachers can see all submissions
       // No additional filter needed
     }
 
@@ -369,7 +369,7 @@ router.post('/', protect, authorize('student'),
 // @route   POST /api/submissions/:id/grade
 // @desc    Grade submission
 // @access  Private (Admin only)
-router.post('/:id/grade', protect, authorize('admin'), [
+router.post('/:id/grade', protect, authorize('admin', 'teacher'), [
   body('marks')
     .isNumeric()
     .withMessage('Marks must be a number'),
@@ -629,7 +629,7 @@ router.delete('/:id', protect, async (req, res) => {
 // @route   POST /api/submissions/:id/grade
 // @desc    Grade submission
 // @access  Private (Admin only)
-router.post('/:id/grade', protect, authorize('admin'), [
+router.post('/:id/grade', protect, authorize('admin', 'teacher'), [
   body('marks')
     .isFloat({ min: 0 })
     .withMessage('Marks must be a positive number'),
@@ -690,8 +690,8 @@ router.post('/:id/grade', protect, authorize('admin'), [
 
 // @route   POST /api/submissions/:id/feedback
 // @desc    Add feedback to submission
-// @access  Private (Admin only)
-router.post('/:id/feedback', protect, authorize('admin'), [
+// @access  Private (Admin/Teacher only)
+router.post('/:id/feedback', protect, authorize('admin', 'teacher'), [
   body('message')
     .trim()
     .notEmpty()
@@ -743,8 +743,8 @@ router.post('/:id/feedback', protect, authorize('admin'), [
 
 // @route   PUT /api/submissions/:id/status
 // @desc    Update submission status
-// @access  Private (Admin only)
-router.put('/:id/status', protect, authorize('admin'), [
+// @access  Private (Admin/Teacher only)
+router.put('/:id/status', protect, authorize('admin', 'teacher'), [
   body('status')
     .isIn(['draft', 'submitted', 'under_review', 'graded', 'returned'])
     .withMessage('Invalid status')

@@ -15,7 +15,9 @@ const Register = () => {
     password: '',
     confirmPassword: '',
     role: 'student',
-    studentId: ''
+    studentId: '',
+    department: '',
+    branch: ''
   });
   const [errors, setErrors] = useState({});
 
@@ -65,6 +67,14 @@ const Register = () => {
       newErrors.studentId = 'Student ID is required for students';
     }
 
+    if (formData.role === 'student' && !formData.department) {
+      newErrors.department = 'Department is required for students';
+    }
+
+    if (formData.role === 'student' && !formData.branch) {
+      newErrors.branch = 'Branch is required for students';
+    }
+
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -98,7 +108,7 @@ const Register = () => {
             <FiBook className="h-8 w-8 text-white" />
           </div>
           <h2 className="mt-6 text-3xl font-extrabold text-gray-900">
-            Create your account
+            Student Registration
           </h2>
           <p className="mt-2 text-sm text-gray-600">
             Assignment Management System
@@ -162,45 +172,77 @@ const Register = () => {
               )}
             </div>
 
-            {/* Role Selection */}
+            {/* Role Selection - Hidden since only students can register */}
+            <input type="hidden" name="role" value="student" />
+
+            {/* Student ID Field */}
             <div>
-              <label htmlFor="role" className="block text-sm font-medium text-gray-700 mb-1">
-                I am a
+              <label htmlFor="studentId" className="block text-sm font-medium text-gray-700 mb-1">
+                Student ID
               </label>
-              <select
-                id="role"
-                name="role"
-                value={formData.role}
+              <input
+                id="studentId"
+                name="studentId"
+                type="text"
+                value={formData.studentId}
                 onChange={handleChange}
-                className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md placeholder-gray-400 focus:outline-none focus:ring-primary-500 focus:border-primary-500 sm:text-sm"
-              >
-                <option value="student">Student</option>
-                <option value="admin">Teacher/Admin</option>
-              </select>
+                className={`appearance-none block w-full px-3 py-2 border rounded-md placeholder-gray-400 focus:outline-none focus:ring-primary-500 focus:border-primary-500 sm:text-sm ${
+                  errors.studentId ? 'border-red-300' : 'border-gray-300'
+                }`}
+                placeholder="Enter your student ID (e.g., STU001)"
+              />
+              {errors.studentId && (
+                <p className="mt-1 text-sm text-red-600">{errors.studentId}</p>
+              )}
             </div>
 
-            {/* Student ID Field - Only show for students */}
-            {formData.role === 'student' && (
-              <div>
-                <label htmlFor="studentId" className="block text-sm font-medium text-gray-700 mb-1">
-                  Student ID
-                </label>
-                <input
-                  id="studentId"
-                  name="studentId"
-                  type="text"
-                  value={formData.studentId}
-                  onChange={handleChange}
-                  className={`appearance-none block w-full px-3 py-2 border rounded-md placeholder-gray-400 focus:outline-none focus:ring-primary-500 focus:border-primary-500 sm:text-sm ${
-                    errors.studentId ? 'border-red-300' : 'border-gray-300'
-                  }`}
-                  placeholder="Enter your student ID (e.g., STU001)"
-                />
-                {errors.studentId && (
-                  <p className="mt-1 text-sm text-red-600">{errors.studentId}</p>
-                )}
-              </div>
-            )}
+            {/* Department Field */}
+            <div>
+              <label htmlFor="department" className="block text-sm font-medium text-gray-700 mb-1">
+                Department
+              </label>
+              <select
+                id="department"
+                name="department"
+                value={formData.department}
+                onChange={handleChange}
+                className={`appearance-none block w-full px-3 py-2 border rounded-md placeholder-gray-400 focus:outline-none focus:ring-primary-500 focus:border-primary-500 sm:text-sm ${
+                  errors.department ? 'border-red-300' : 'border-gray-300'
+                }`}
+              >
+                <option value="">Select Department</option>
+                <option value="Depstar">Depstar</option>
+                <option value="Cspit">Cspit</option>
+              </select>
+              {errors.department && (
+                <p className="mt-1 text-sm text-red-600">{errors.department}</p>
+              )}
+            </div>
+
+            {/* Branch Field */}
+            <div>
+              <label htmlFor="branch" className="block text-sm font-medium text-gray-700 mb-1">
+                Branch
+              </label>
+              <select
+                id="branch"
+                name="branch"
+                value={formData.branch}
+                onChange={handleChange}
+                className={`appearance-none block w-full px-3 py-2 border rounded-md placeholder-gray-400 focus:outline-none focus:ring-primary-500 focus:border-primary-500 sm:text-sm ${
+                  errors.branch ? 'border-red-300' : 'border-gray-300'
+                }`}
+              >
+                <option value="">Select Branch</option>
+                <option value="CSE">CSE</option>
+                <option value="IT">IT</option>
+                <option value="CE">CE</option>
+                <option value="AIML">AIML</option>
+              </select>
+              {errors.branch && (
+                <p className="mt-1 text-sm text-red-600">{errors.branch}</p>
+              )}
+            </div>
 
             {/* Password Field */}
             <div>

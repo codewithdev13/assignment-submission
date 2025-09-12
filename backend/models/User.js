@@ -28,7 +28,7 @@ const userSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ['admin', 'student'],
+    enum: ['admin', 'teacher', 'student'],
     default: 'student'
   },
   studentId: {
@@ -39,6 +39,20 @@ const userSchema = new mongoose.Schema({
     unique: true,
     sparse: true, // Allows null values but ensures uniqueness for non-null values
     index: true
+  },
+  department: {
+    type: String,
+    enum: ['Depstar', 'Cspit'],
+    required: function() {
+      return this.role === 'student' || this.role === 'teacher';
+    }
+  },
+  branch: {
+    type: String,
+    enum: ['CSE', 'IT', 'CE', 'AIML'],
+    required: function() {
+      return this.role === 'student';
+    }
   },
   isActive: {
     type: Boolean,

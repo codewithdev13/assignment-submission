@@ -173,6 +173,7 @@ export const AuthProvider = ({ children }) => {
 
   // Helper functions
   const isAdmin = () => user?.role === 'admin';
+  const isTeacher = () => user?.role === 'teacher';
   const isStudent = () => user?.role === 'student';
   
   const value = {
@@ -188,6 +189,7 @@ export const AuthProvider = ({ children }) => {
     resetPassword,
     checkAuth,
     isAdmin,
+    isTeacher,
     isStudent,
   };
 
