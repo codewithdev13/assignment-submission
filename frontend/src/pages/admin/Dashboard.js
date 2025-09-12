@@ -272,6 +272,11 @@ const AdminOverview = () => {
                         <p className="text-xs text-gray-500">
                           By: {submission.student?.name || 'Student'}
                         </p>
+                        {submission.submittedAt && (
+                          <p className="text-xs text-gray-400">
+                            Submitted: {new Date(submission.submittedAt).toLocaleString()}
+                          </p>
+                        )}
                         <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusColor(submission.status)}`}>
                           {submission.status}
                         </span>

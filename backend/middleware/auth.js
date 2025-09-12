@@ -53,10 +53,16 @@ exports.protect = async (req, res, next) => {
 // Grant access to specific roles
 exports.authorize = (...roles) => {
   return (req, res, next) => {
-    if (!roles.includes(req.user.role)) {
+    console.log('Authorization check:', {
+      userRole: req.user?.role,
+      allowedRoles: roles,
+      userId: req.user?._id
+    });
+    
+    if (!req.user || !roles.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
-        message: `User role ${req.user.role} is not authorized to access this route`
+        message: `User role ${req.user?.role || 'undefined'} is not authorized to access this route. Allowed roles: ${roles.join(', ')}`
       });
     }
     next();

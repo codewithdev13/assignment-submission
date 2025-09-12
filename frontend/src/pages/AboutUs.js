@@ -217,7 +217,7 @@ const AboutUs = () => {
             </div>
           </div>
           <div className="border-t border-gray-800 mt-6 pt-6 text-center text-gray-400 text-sm">
-            <p>&copy; 2024 Assignment Hub. Built with ❤️ by OM PATEL, HET SONI & SHARNAM SHAH.</p>
+            <p>&copy; 2025 Assignment Hub. Built with ❤️ by OM PATEL, HET SONI & SHARNAM SHAH.</p>
           </div>
         </div>
       </footer>

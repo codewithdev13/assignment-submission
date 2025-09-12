@@ -100,11 +100,11 @@ const ViewOnlySubmissionList = () => {
                     </span>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
-                    {submission.grade !== null ? (
+                    {submission.grade && submission.grade.marks !== undefined ? (
                       <div className="flex items-center">
                         <FiStar className="h-4 w-4 text-yellow-400 mr-1" />
                         <span className="text-sm font-medium text-gray-900">
-                          {submission.grade}/{submission.assignment?.maxMarks}
+                          {submission.grade.marks}/{submission.assignment?.maxMarks}
                         </span>
                       </div>
                     ) : (

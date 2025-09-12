@@ -4,7 +4,8 @@ const mongoose = require('mongoose');
 const Assignment = require('../models/Assignment');
 const Submission = require('../models/Submission');
 const { protect, authorize } = require('../middleware/auth');
-const { upload, handleUploadErrors, checkAssignmentFileConstraints, processUploadedFiles, deleteFiles } = require('../middleware/upload');
+const { upload, createUploadForAssignment, handleUploadErrors, checkAssignmentFileConstraints, processUploadedFiles, deleteFiles } = require('../middleware/upload');
+const { sendEmail, getFeedbackEmail, getGradingEmail } = require('../utils/sendEmail');
 
 const router = express.Router();
 
@@ -178,7 +179,7 @@ router.get('/:id/download/:filename', protect, async (req, res) => {
     
     const path = require('path');
     const fs = require('fs');
-    const filePath = path.join(__dirname, '..', attachment.path);
+    const filePath = path.resolve(attachment.path);
     
     // Check if file exists
     if (!fs.existsSync(filePath)) {
@@ -248,7 +249,7 @@ router.get('/:id', protect, async (req, res) => {
 // @route   POST /api/submissions
 // @desc    Create new submission
 // @access  Private (Student only)
-router.post('/', protect, authorize('student'), 
+router.post('/', protect, authorize('student', 'teacher'), 
   upload.array('attachments', 5),
   handleUploadErrors,
   processUploadedFiles,
@@ -339,7 +340,8 @@ router.post('/', protect, authorize('student'),
       student: req.user._id,
       textContent: textContent || '',
       attachments: req.uploadedFiles || [],
-      status: 'draft'
+      status: 'submitted',
+      submittedAt: new Date()
     };
 
     const submission = await Submission.create(submissionData);
@@ -433,7 +435,23 @@ router.post('/:id/grade', protect, authorize('admin', 'teacher'), [
 // @desc    Update submission
 // @access  Private (Student - own submissions only)
 router.put('/:id', protect, 
-  upload.array('attachments', 5),
+  async (req, res, next) => {
+    try {
+      let query = { _id: req.params.id };
+      if (req.user.role === 'student') {
+        query.student = req.user._id;
+      }
+      const submission = await Submission.findOne(query).populate('assignment');
+      if (submission) {
+        const assignmentUpload = createUploadForAssignment(submission.assignment._id);
+        assignmentUpload.array('attachments', 5)(req, res, next);
+      } else {
+        next();
+      }
+    } catch (error) {
+      next(error);
+    }
+  },
   handleUploadErrors,
   processUploadedFiles,
   [
@@ -643,7 +661,8 @@ router.post('/:id/grade', protect, authorize('admin', 'teacher'), [
     const { marks, comments } = req.body;
     
     const submission = await Submission.findById(req.params.id)
-      .populate('assignment');
+      .populate('assignment', 'title maxMarks')
+      .populate('student', 'name email');
 
     if (!submission) {
       return res.status(404).json({
@@ -671,7 +690,30 @@ router.post('/:id/grade', protect, authorize('admin', 'teacher'), [
     submission.status = 'graded';
 
     await submission.save();
-    await submission.populate(['student', 'grade.gradedBy']);
+    await submission.populate(['grade.gradedBy']);
+
+    // Send email notification to student
+    try {
+      const loginUrl = `${process.env.CLIENT_URL}/dashboard`;
+      const gradingHtml = getGradingEmail(
+        submission.student.name,
+        submission.assignment.title,
+        marks,
+        submission.assignment.maxMarks,
+        comments,
+        req.user.name,
+        loginUrl
+      );
+      
+      await sendEmail({
+        email: submission.student.email,
+        subject: `Assignment Graded: ${submission.assignment.title}`,
+        html: gradingHtml
+      });
+    } catch (emailError) {
+      console.error('Failed to send grading email:', emailError);
+      // Don't fail the request if email fails
+    }
 
     res.status(200).json({
       success: true,
@@ -706,7 +748,9 @@ router.post('/:id/feedback', protect, authorize('admin', 'teacher'), [
   try {
     const { message, isPrivate = false } = req.body;
     
-    const submission = await Submission.findById(req.params.id);
+    const submission = await Submission.findById(req.params.id)
+      .populate('student', 'name email')
+      .populate('assignment', 'title');
 
     if (!submission) {
       return res.status(404).json({
@@ -725,6 +769,27 @@ router.post('/:id/feedback', protect, authorize('admin', 'teacher'), [
 
     await submission.save();
     await submission.populate(['feedback.author']);
+
+    // Send email notification to student
+    try {
+      const loginUrl = `${process.env.CLIENT_URL}/dashboard`;
+      const feedbackHtml = getFeedbackEmail(
+        submission.student.name,
+        submission.assignment.title,
+        message,
+        req.user.name,
+        loginUrl
+      );
+      
+      await sendEmail({
+        email: submission.student.email,
+        subject: `New Feedback: ${submission.assignment.title}`,
+        html: feedbackHtml
+      });
+    } catch (emailError) {
+      console.error('Failed to send feedback email:', emailError);
+      // Don't fail the request if email fails
+    }
 
     res.status(200).json({
       success: true,

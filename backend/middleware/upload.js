@@ -11,7 +11,17 @@ if (!fs.existsSync(uploadDir)) {
 // Configure multer storage
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    // Create user-specific folder structure
+    // For CSV files (bulk import), use temp directory
+    if (file.mimetype === 'text/csv' || file.originalname.endsWith('.csv')) {
+      const tempDir = path.join(uploadDir, 'temp');
+      if (!fs.existsSync(tempDir)) {
+        fs.mkdirSync(tempDir, { recursive: true });
+      }
+      cb(null, tempDir);
+      return;
+    }
+    
+    // Create user-specific folder structure for other files
     const userType = req.user?.role || 'temp';
     const userId = req.user?._id || 'anonymous';
     const userDir = path.join(uploadDir, userType, userId.toString());
@@ -37,42 +47,66 @@ const storage = multer.diskStorage({
   }
 });
 
-// File filter function
-const fileFilter = (req, file, cb) => {
-  // For question files, only allow PDF
-  if (file.fieldname === 'questionFile') {
-    const ext = path.extname(file.originalname).toLowerCase().replace('.', '');
-    if (ext === 'pdf') {
-      cb(null, true);
-    } else {
-      cb(new Error('Question files must be PDF format'), false);
+// Dynamic file filter that checks assignment constraints
+const createFileFilter = (assignmentId = null) => {
+  return (req, file, cb) => {
+    try {
+      // For question files, only allow PDF
+      if (file.fieldname === 'questionFile') {
+        const ext = path.extname(file.originalname).toLowerCase().replace('.', '');
+        if (ext === 'pdf') {
+          cb(null, true);
+        } else {
+          cb(new Error('Question files must be PDF format'), false);
+        }
+        return;
+      }
+      
+      // For CSV files (bulk import), allow csv
+      if (file.mimetype === 'text/csv' || file.originalname.endsWith('.csv')) {
+        cb(null, true);
+        return;
+      }
+      
+      // For submission files, use default allowed types
+      const allowedTypes = ['pdf', 'doc', 'docx', 'txt', 'jpg', 'jpeg', 'png'];
+      
+      // Get file extension
+      const ext = path.extname(file.originalname).toLowerCase().replace('.', '');
+      
+      // Check if file type is allowed
+      if (allowedTypes.includes(ext)) {
+        cb(null, true);
+      } else {
+        cb(new Error(`File type .${ext} is not allowed. Allowed types: ${allowedTypes.join(', ')}`), false);
+      }
+    } catch (error) {
+      cb(new Error('Error validating file type'), false);
     }
-    return;
-  }
-  
-  // Get allowed file types from assignment or use defaults
-  const allowedTypes = req.assignment?.allowedFileTypes || ['pdf', 'doc', 'docx', 'txt', 'jpg', 'jpeg', 'png'];
-  
-  // Get file extension
-  const ext = path.extname(file.originalname).toLowerCase().replace('.', '');
-  
-  // Check if file type is allowed
-  if (allowedTypes.includes(ext)) {
-    cb(null, true);
-  } else {
-    cb(new Error(`File type .${ext} is not allowed. Allowed types: ${allowedTypes.join(', ')}`), false);
-  }
+  };
 };
 
-// Create multer instance
+// Create multer instance with default filter
 const upload = multer({
   storage: storage,
-  fileFilter: fileFilter,
+  fileFilter: createFileFilter(),
   limits: {
     fileSize: 50 * 1024 * 1024, // 50MB default limit
     files: 5 // Maximum 5 files per request
   }
 });
+
+// Create multer instance for specific assignment
+const createUploadForAssignment = (assignmentId) => {
+  return multer({
+    storage: storage,
+    fileFilter: createFileFilter(assignmentId),
+    limits: {
+      fileSize: 50 * 1024 * 1024,
+      files: 5
+    }
+  });
+};
 
 // Middleware to handle file upload errors
 const handleUploadErrors = (error, req, res, next) => {
@@ -118,9 +152,16 @@ const checkAssignmentFileConstraints = async (req, res, next) => {
   }
   
   try {
+    // Get assignment if not already loaded
+    let assignment = req.assignment;
+    if (!assignment && (req.params?.assignmentId || req.body?.assignmentId)) {
+      const Assignment = require('../models/Assignment');
+      assignment = await Assignment.findById(req.params.assignmentId || req.body.assignmentId);
+    }
+    
     // If assignment exists, check file size limits
-    if (req.assignment && req.assignment.maxFileSize) {
-      const maxSizeBytes = req.assignment.maxFileSize * 1024 * 1024; // Convert MB to bytes
+    if (assignment && assignment.maxFileSize) {
+      const maxSizeBytes = assignment.maxFileSize * 1024 * 1024; // Convert MB to bytes
       
       for (const file of req.files) {
         if (file.size > maxSizeBytes) {
@@ -133,7 +174,7 @@ const checkAssignmentFileConstraints = async (req, res, next) => {
           
           return res.status(400).json({
             success: false,
-            message: `File ${file.originalname} exceeds maximum size of ${req.assignment.maxFileSize}MB`
+            message: `File ${file.originalname} exceeds maximum size of ${assignment.maxFileSize}MB`
           });
         }
       }
@@ -194,6 +235,7 @@ const processUploadedFiles = (req, res, next) => {
 
 module.exports = {
   upload,
+  createUploadForAssignment,
   handleUploadErrors,
   checkAssignmentFileConstraints,
   processUploadedFiles,

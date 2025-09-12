@@ -5,6 +5,9 @@ const Assignment = require('../models/Assignment');
 const Submission = require('../models/Submission');
 const { protect, authorize } = require('../middleware/auth');
 const { sendEmail, getWelcomeEmail } = require('../utils/sendEmail');
+const { upload } = require('../middleware/upload');
+const csv = require('csv-parser');
+const fs = require('fs');
 
 const router = express.Router();
 
@@ -505,6 +508,15 @@ router.put('/:id/toggle-status', protect, authorize('admin'), async (req, res) =
 // @access  Private (Admin only)
 router.delete('/:id', protect, authorize('admin'), async (req, res) => {
   try {
+    console.log('Delete user request:', {
+      requestUserId: req.params.id,
+      currentUser: {
+        id: req.user._id,
+        role: req.user.role,
+        email: req.user.email
+      }
+    });
+    
     const userId = req.params.id;
 
     // Prevent admin from deleting themselves
@@ -554,6 +566,159 @@ router.delete('/:id', protect, authorize('admin'), async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Server error deleting user',
+      error: error.message
+    });
+  }
+});
+
+// @route   POST /api/users/bulk-import
+// @desc    Bulk import users from CSV
+// @access  Private (Admin only)
+router.post('/bulk-import', protect, authorize('admin'), upload.single('csvFile'), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: 'CSV file is required'
+      });
+    }
+
+    const { role } = req.body;
+    if (!role || !['student', 'teacher'].includes(role)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid role (student or teacher) is required'
+      });
+    }
+
+    const users = [];
+    const errors = [];
+    let lineNumber = 1;
+
+    // Parse CSV file
+    const results = await new Promise((resolve, reject) => {
+      const data = [];
+      fs.createReadStream(req.file.path)
+        .pipe(csv())
+        .on('data', (row) => {
+          lineNumber++;
+          data.push({ ...row, lineNumber });
+        })
+        .on('end', () => resolve(data))
+        .on('error', reject);
+    });
+
+    console.log('CSV parsing results:', results.length, 'rows');
+    console.log('Sample row:', results[0]);
+    
+    // Process each row
+    for (const row of results) {
+      try {
+        const { name, email, password, studentId, department, branch } = row;
+        
+        console.log(`Processing line ${row.lineNumber}:`, { name, email, password: '***', department, role });
+        
+        // Validate required fields
+        if (!name || !email || !password) {
+          errors.push(`Line ${row.lineNumber}: Missing required fields (name, email, password). Got: name='${name}', email='${email}', password='${password ? '***' : 'missing'}'`);
+          continue;
+        }
+
+        // Validate role-specific required fields
+        if (role === 'student') {
+          if (!studentId) {
+            errors.push(`Line ${row.lineNumber}: Student ID is required for students`);
+            continue;
+          }
+          if (!department) {
+            errors.push(`Line ${row.lineNumber}: Department is required for students`);
+            continue;
+          }
+          if (!branch) {
+            errors.push(`Line ${row.lineNumber}: Branch is required for students`);
+            continue;
+          }
+        }
+        
+        // For teachers, department is optional
+        if (role === 'teacher' && department && !['Depstar', 'Cspit'].includes(department.trim())) {
+          errors.push(`Line ${row.lineNumber}: Invalid department. Must be Depstar or Cspit`);
+          continue;
+        }
+
+        // Check if user already exists
+        const existingUser = await User.findOne({ email: email.trim().toLowerCase() });
+        if (existingUser) {
+          errors.push(`Line ${row.lineNumber}: User with email ${email} already exists`);
+          continue;
+        }
+
+        // Check studentId for students
+        if (role === 'student' && studentId) {
+          const existingStudent = await User.findOne({ studentId: studentId.trim() });
+          if (existingStudent) {
+            errors.push(`Line ${row.lineNumber}: Student ID ${studentId} already exists`);
+            continue;
+          }
+        }
+
+        const userData = {
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          password: password.trim(),
+          role
+        };
+
+        // Add role-specific fields
+        if (role === 'student') {
+          userData.studentId = studentId.trim();
+          userData.department = department.trim();
+          userData.branch = branch.trim();
+        } else if (role === 'teacher' && department) {
+          userData.department = department.trim();
+        }
+
+        const user = await User.create(userData);
+        users.push({
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          studentId: user.studentId,
+          department: user.department,
+          branch: user.branch
+        });
+      } catch (error) {
+        console.error(`Bulk import error for line ${row.lineNumber}:`, error);
+        errors.push(`Line ${row.lineNumber}: ${error.message}`);
+      }
+    }
+
+    // Clean up uploaded file
+    fs.unlinkSync(req.file.path);
+
+    console.log('Bulk import results:', {
+      imported: users.length,
+      errors: errors.length,
+      errorDetails: errors
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `Bulk import completed. ${users.length} users created.`,
+      imported: users.length,
+      errors: errors.length,
+      errorDetails: errors
+    });
+  } catch (error) {
+    // Clean up uploaded file on error
+    if (req.file && fs.existsSync(req.file.path)) {
+      fs.unlinkSync(req.file.path);
+    }
+    
+    console.error('Bulk import error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error during bulk import',
       error: error.message
     });
   }

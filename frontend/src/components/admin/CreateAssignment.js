@@ -15,8 +15,10 @@ const CreateAssignment = () => {
     maxMarks: '',
     dueDate: '',
     allowLateSubmissions: false,
-    lateSubmissionPenalty: 0
+    lateSubmissionPenalty: 0,
+    maxFileSize: 10
   });
+  const [allowedFileTypes, setAllowedFileTypes] = useState(['pdf']);
   const [questionFile, setQuestionFile] = useState(null);
 
   const handleChange = (e) => {
@@ -37,6 +39,14 @@ const CreateAssignment = () => {
     }
   };
 
+  const handleFileTypeChange = (type) => {
+    setAllowedFileTypes(prev => 
+      prev.includes(type) 
+        ? prev.filter(t => t !== type)
+        : [...prev, type]
+    );
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
@@ -47,16 +57,19 @@ const CreateAssignment = () => {
         submitData.append(key, formData[key]);
       });
       
+      submitData.append('allowedFileTypes', JSON.stringify(allowedFileTypes));
+      
       if (questionFile) {
         submitData.append('questionFile', questionFile);
       }
 
-      await assignmentsAPI.create(submitData);
+      await assignmentsAPI.createWithFile(submitData);
       toast.success('Assignment created successfully');
       navigate('/teacher/assignments');
     } catch (error) {
       console.error('Error creating assignment:', error);
-      toast.error('Failed to create assignment');
+      const errorMessage = error.response?.data?.message || 'Failed to create assignment';
+      toast.error(errorMessage);
     } finally {
       setLoading(false);
     }
@@ -134,7 +147,7 @@ const CreateAssignment = () => {
               />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Maximum Marks *
@@ -154,6 +167,22 @@ const CreateAssignment = () => {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Max File Size (MB)
+                </label>
+                <input
+                  type="number"
+                  name="maxFileSize"
+                  value={formData.maxFileSize}
+                  onChange={handleChange}
+                  min="1"
+                  max="100"
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                  placeholder="10"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
                   Due Date *
                 </label>
                 <input
@@ -166,6 +195,28 @@ const CreateAssignment = () => {
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-3">
+                Allowed File Types for Student Submissions
+              </label>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                {['pdf', 'doc', 'docx', 'txt', 'jpg', 'jpeg', 'png'].map(type => (
+                  <label key={type} className="flex items-center space-x-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={allowedFileTypes.includes(type)}
+                      onChange={() => handleFileTypeChange(type)}
+                      className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded"
+                    />
+                    <span className="text-sm text-gray-700 uppercase">{type}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-gray-500 mt-2">
+                Students will only be able to upload files of the selected types
+              </p>
             </div>
 
             <div>

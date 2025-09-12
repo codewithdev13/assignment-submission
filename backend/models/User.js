@@ -44,7 +44,7 @@ const userSchema = new mongoose.Schema({
     type: String,
     enum: ['Depstar', 'Cspit'],
     required: function() {
-      return this.role === 'student' || this.role === 'teacher';
+      return this.role === 'student';
     }
   },
   branch: {

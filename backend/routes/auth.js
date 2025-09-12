@@ -59,6 +59,16 @@ router.post('/register', [
   try {
     const { name, email, password, role = 'student', studentId, department, branch } = req.body;
 
+    // Validate email domain (only allow real email providers)
+    const validDomains = ['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'charusat.edu.in'];
+    const emailDomain = email.split('@')[1]?.toLowerCase();
+    if (!validDomains.includes(emailDomain)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please use a valid email from Gmail, Yahoo, Outlook, or Charusat domain'
+      });
+    }
+
     // Check if user already exists
     const existingUser = await User.findOne({ email });
     if (existingUser) {
@@ -147,6 +157,18 @@ router.post('/login', [
 ], handleValidationErrors, async (req, res) => {
   try {
     const { email, password } = req.body;
+
+    // Validate email domain for non-hardcoded accounts
+    if (email !== 'admin123@gmail.com' && email !== 'teacher123@gmail.com') {
+      const validDomains = ['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'charusat.edu.in'];
+      const emailDomain = email.split('@')[1]?.toLowerCase();
+      if (!validDomains.includes(emailDomain)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please use a valid email from Gmail, Yahoo, Outlook, or Charusat domain'
+        });
+      }
+    }
 
     // Check for admin credentials
     if (email === 'admin123@gmail.com' && password === 'admin123') {

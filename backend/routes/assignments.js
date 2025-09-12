@@ -24,7 +24,10 @@ const handleValidationErrors = (req, res, next) => {
 // @route   GET /api/assignments
 // @desc    Get all assignments
 // @access  Private
-router.get('/', protect, [
+router.get('/', protect, (req, res, next) => {
+  console.log('GET /assignments - User:', req.user?.email, 'Role:', req.user?.role);
+  next();
+}, [
   query('page')
     .optional()
     .isInt({ min: 1 })
@@ -44,6 +47,7 @@ router.get('/', protect, [
     .withMessage('Status must be active, inactive, or all')
 ], handleValidationErrors, async (req, res) => {
   try {
+    console.log('Processing assignments request for user:', req.user?.email);
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
     const skip = (page - 1) * limit;
@@ -85,11 +89,23 @@ router.get('/', protect, [
     const total = await Assignment.countDocuments(query);
     const totalPages = Math.ceil(total / limit);
 
-    // Add basic metadata without complex queries to avoid errors
-    const assignmentsWithMeta = assignments.map(assignment => ({
-      ...assignment.toObject(),
-      submissionCount: 0, // Will be populated later if needed
-      userSubmission: null // Will be populated later if needed
+    // Add submission metadata for students
+    const assignmentsWithMeta = await Promise.all(assignments.map(async assignment => {
+      const assignmentObj = assignment.toObject();
+      
+      if (req.user.role === 'student') {
+        // Check if student has submitted this assignment
+        const userSubmission = await Submission.findOne({
+          assignment: assignment._id,
+          student: req.user._id
+        });
+        
+        assignmentObj.userSubmission = userSubmission;
+        assignmentObj.hasSubmitted = !!userSubmission;
+        assignmentObj.submissionStatus = userSubmission ? userSubmission.status : null;
+      }
+      
+      return assignmentObj;
     }));
 
     res.status(200).json({
@@ -108,6 +124,84 @@ router.get('/', protect, [
       message: 'Server error fetching assignments',
       error: error.message,
       stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
+    });
+  }
+});
+
+// @route   GET /api/assignments/:id/download
+// @desc    Download assignment question file
+// @access  Private
+router.get('/:id/download', protect, async (req, res) => {
+  try {
+    const assignment = await Assignment.findById(req.params.id);
+    
+    if (!assignment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Assignment not found'
+      });
+    }
+    
+    // Students can only access active assignments
+    if (req.user.role === 'student' && !assignment.isActive) {
+      return res.status(404).json({
+        success: false,
+        message: 'Assignment not found'
+      });
+    }
+    
+    if (!assignment.questionFile || !assignment.questionFile.path) {
+      return res.status(404).json({
+        success: false,
+        message: 'No question file available for this assignment'
+      });
+    }
+    
+    const fs = require('fs');
+    let filePath;
+    
+    // Handle both absolute and relative paths
+    if (path.isAbsolute(assignment.questionFile.path)) {
+      filePath = assignment.questionFile.path;
+    } else {
+      filePath = path.join(__dirname, '..', assignment.questionFile.path);
+    }
+    
+    console.log('Attempting to download file from:', filePath);
+    
+    // Check if file exists
+    if (!fs.existsSync(filePath)) {
+      console.log('File not found at path:', filePath);
+      return res.status(404).json({
+        success: false,
+        message: 'Question file not found on server'
+      });
+    }
+    
+    // Set headers for download
+    res.setHeader('Content-Disposition', `attachment; filename="${assignment.questionFile.originalName || 'question.pdf'}"`);
+    res.setHeader('Content-Type', 'application/pdf');
+    
+    // Stream the file
+    const fileStream = fs.createReadStream(filePath);
+    fileStream.on('error', (err) => {
+      console.error('File stream error:', err);
+      if (!res.headersSent) {
+        res.status(500).json({
+          success: false,
+          message: 'Error reading file'
+        });
+      }
+    });
+    
+    fileStream.pipe(res);
+    
+  } catch (error) {
+    console.error('Download assignment file error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error downloading file',
+      error: error.message
     });
   }
 });
@@ -135,13 +229,23 @@ router.get('/:id', protect, async (req, res) => {
       });
     }
 
+    const assignmentObj = assignment.toObject();
+    
+    if (req.user.role === 'student') {
+      // Check if student has submitted this assignment
+      const userSubmission = await Submission.findOne({
+        assignment: assignment._id,
+        student: req.user._id
+      });
+      
+      assignmentObj.userSubmission = userSubmission;
+      assignmentObj.hasSubmitted = !!userSubmission;
+      assignmentObj.submissionStatus = userSubmission ? userSubmission.status : null;
+    }
+
     res.status(200).json({
       success: true,
-      assignment: {
-        ...assignment.toObject(),
-        submissionCount: 0,
-        userSubmission: null
-      }
+      assignment: assignmentObj
     });
   } catch (error) {
     console.error('Get assignment error:', error);
@@ -156,7 +260,17 @@ router.get('/:id', protect, async (req, res) => {
 // @route   POST /api/assignments
 // @desc    Create new assignment
 // @access  Private (Admin/Teacher only)
-router.post('/', protect, authorize('admin', 'teacher'), upload.single('questionFile'), [
+router.post('/', protect, authorize('admin', 'teacher'), upload.single('questionFile'), (req, res, next) => {
+  // Parse allowedFileTypes before validation
+  if (req.body.allowedFileTypes && typeof req.body.allowedFileTypes === 'string') {
+    try {
+      req.body.allowedFileTypes = JSON.parse(req.body.allowedFileTypes);
+    } catch {
+      req.body.allowedFileTypes = req.body.allowedFileTypes.split(',').map(type => type.trim());
+    }
+  }
+  next();
+}, [
   body('title')
     .trim()
     .notEmpty()
@@ -209,7 +323,7 @@ router.post('/', protect, authorize('admin', 'teacher'), upload.single('question
     .optional()
     .isInt({ min: 0, max: 100 })
     .withMessage('Late submission penalty must be between 0 and 100')
-], handleValidationErrors, processUploadedFiles, async (req, res) => {
+], handleValidationErrors, handleUploadErrors, processUploadedFiles, async (req, res) => {
   try {
     const assignmentData = {
       ...req.body,
@@ -249,12 +363,22 @@ router.post('/', protect, authorize('admin', 'teacher'), upload.single('question
       error: error.message
     });
   }
-}, handleUploadErrors);
+});
 
 // @route   PUT /api/assignments/:id
 // @desc    Update assignment
 // @access  Private (Admin/Teacher only)
-router.put('/:id', protect, authorize('admin', 'teacher'), upload.single('questionFile'), [
+router.put('/:id', protect, authorize('admin', 'teacher'), upload.single('questionFile'), (req, res, next) => {
+  // Parse allowedFileTypes before validation
+  if (req.body.allowedFileTypes && typeof req.body.allowedFileTypes === 'string') {
+    try {
+      req.body.allowedFileTypes = JSON.parse(req.body.allowedFileTypes);
+    } catch {
+      req.body.allowedFileTypes = req.body.allowedFileTypes.split(',').map(type => type.trim());
+    }
+  }
+  next();
+}, [
   body('title')
     .optional()
     .trim()
@@ -314,7 +438,7 @@ router.put('/:id', protect, authorize('admin', 'teacher'), upload.single('questi
       });
     }
 
-    // Check ownership - teachers can only edit their own assignments
+    // Only teachers are restricted to their own assignments, admin can edit any
     if (req.user.role === 'teacher' && assignment.createdBy.toString() !== req.user._id.toString()) {
       return res.status(403).json({
         success: false,
@@ -325,7 +449,11 @@ router.put('/:id', protect, authorize('admin', 'teacher'), upload.single('questi
     // Update assignment
     Object.keys(req.body).forEach(key => {
       if (req.body[key] !== undefined) {
-        assignment[key] = req.body[key];
+        if (key === 'dueDate') {
+          assignment[key] = new Date(req.body[key]);
+        } else {
+          assignment[key] = req.body[key];
+        }
       }
     });
 
@@ -361,7 +489,7 @@ router.delete('/:id', protect, authorize('admin', 'teacher'), async (req, res) =
       });
     }
 
-    // Check ownership - teachers can only delete their own assignments
+    // Only teachers are restricted to their own assignments, admin can delete any
     if (req.user.role === 'teacher' && assignment.createdBy.toString() !== req.user._id.toString()) {
       return res.status(403).json({
         success: false,

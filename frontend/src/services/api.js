@@ -101,6 +101,13 @@ export const usersAPI = {
   toggleStatus: (id) => api.put(`/users/${id}/toggle-status`),
   delete: (id) => api.delete(`/users/${id}`),
   getDashboardStats: () => api.get('/users/stats/dashboard'),
+  bulkImport: (formData) => {
+    return api.post('/users/bulk-import', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+  },
 };
 
 // Assignments API endpoints

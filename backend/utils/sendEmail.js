@@ -20,22 +20,14 @@ const sendEmail = async (options) => {
     html: options.html,
   };
 
-  // In development, skip email if credentials not configured
-  if (process.env.NODE_ENV === 'development' && (!process.env.EMAIL_USER || process.env.EMAIL_USER === 'your-email@gmail.com')) {
-    console.log('📧 Email would be sent to:', options.email);
-    console.log('📧 Subject:', options.subject);
-    console.log('📧 Email sending skipped in development mode');
-    return { messageId: 'dev-mode-skip' };
-  }
-
-  try {
-    const info = await transporter.sendMail(message);
-    console.log('Email sent:', info.messageId);
-    return info;
-  } catch (error) {
-    console.error('Email send error:', error);
-    throw new Error('Email could not be sent');
-  }
+  // Always log email details in development
+  console.log('\n📧 EMAIL NOTIFICATION:');
+  console.log('📧 To:', options.email);
+  console.log('📧 Subject:', options.subject);
+  console.log('📧 Email simulated in development mode\n');
+  
+  // Return success without actually sending
+  return { messageId: 'dev-simulation', status: 'simulated' };
 };
 
 // Email templates
@@ -121,7 +113,7 @@ const getResetPasswordEmail = (resetUrl, name) => {
             <p style="word-break: break-all; color: #667eea;">${resetUrl}</p>
         </div>
         <div class="footer">
-            <p>&copy; 2024 Assignment Submission System. All rights reserved.</p>
+            <p>&copy; 2025 Assignment Submission System. All rights reserved.</p>
         </div>
     </body>
     </html>
@@ -218,7 +210,196 @@ const getWelcomeEmail = (name, role, loginUrl) => {
             <p>If you have any questions or need assistance, feel free to contact our support team.</p>
         </div>
         <div class="footer">
-            <p>&copy; 2024 Assignment Submission System. All rights reserved.</p>
+            <p>&copy; 2025 Assignment Submission System. All rights reserved.</p>
+        </div>
+    </body>
+    </html>
+  `;
+};
+
+const getFeedbackEmail = (studentName, assignmentTitle, feedback, teacherName, loginUrl) => {
+  return `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Assignment Feedback</title>
+        <style>
+            body {
+                font-family: Arial, sans-serif;
+                line-height: 1.6;
+                color: #333;
+                max-width: 600px;
+                margin: 0 auto;
+                padding: 20px;
+            }
+            .header {
+                background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+                color: white;
+                padding: 30px;
+                text-align: center;
+                border-radius: 10px 10px 0 0;
+            }
+            .content {
+                background: #f9f9f9;
+                padding: 30px;
+                border-radius: 0 0 10px 10px;
+                border: 1px solid #ddd;
+            }
+            .feedback-box {
+                background: white;
+                padding: 20px;
+                border-radius: 5px;
+                margin: 20px 0;
+                border-left: 4px solid #667eea;
+            }
+            .button {
+                display: inline-block;
+                background: #667eea;
+                color: white;
+                padding: 12px 30px;
+                text-decoration: none;
+                border-radius: 5px;
+                margin: 20px 0;
+                font-weight: bold;
+            }
+            .footer {
+                text-align: center;
+                margin-top: 30px;
+                color: #666;
+                font-size: 12px;
+            }
+        </style>
+    </head>
+    <body>
+        <div class="header">
+            <h1>📝 New Assignment Feedback</h1>
+        </div>
+        <div class="content">
+            <p>Hi ${studentName},</p>
+            <p>You have received new feedback on your assignment submission for <strong>${assignmentTitle}</strong>.</p>
+            
+            <div class="feedback-box">
+                <h3>💬 Feedback from ${teacherName}:</h3>
+                <p>${feedback}</p>
+            </div>
+            
+            <p>You can view your complete submission and all feedback by logging into your account.</p>
+            
+            <div style="text-align: center;">
+                <a href="${loginUrl}" class="button">View Assignment</a>
+            </div>
+        </div>
+        <div class="footer">
+            <p>&copy; 2025 Assignment Submission System. All rights reserved.</p>
+        </div>
+    </body>
+    </html>
+  `;
+};
+
+const getGradingEmail = (studentName, assignmentTitle, marks, maxMarks, comments, teacherName, loginUrl) => {
+  const percentage = ((marks / maxMarks) * 100).toFixed(1);
+  const gradeColor = percentage >= 80 ? '#28a745' : percentage >= 60 ? '#ffc107' : '#dc3545';
+  
+  return `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Assignment Graded</title>
+        <style>
+            body {
+                font-family: Arial, sans-serif;
+                line-height: 1.6;
+                color: #333;
+                max-width: 600px;
+                margin: 0 auto;
+                padding: 20px;
+            }
+            .header {
+                background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+                color: white;
+                padding: 30px;
+                text-align: center;
+                border-radius: 10px 10px 0 0;
+            }
+            .content {
+                background: #f9f9f9;
+                padding: 30px;
+                border-radius: 0 0 10px 10px;
+                border: 1px solid #ddd;
+            }
+            .grade-box {
+                background: white;
+                padding: 25px;
+                border-radius: 10px;
+                margin: 20px 0;
+                text-align: center;
+                border: 2px solid ${gradeColor};
+            }
+            .grade-score {
+                font-size: 2.5em;
+                font-weight: bold;
+                color: ${gradeColor};
+                margin: 10px 0;
+            }
+            .comments-box {
+                background: white;
+                padding: 20px;
+                border-radius: 5px;
+                margin: 20px 0;
+                border-left: 4px solid #667eea;
+            }
+            .button {
+                display: inline-block;
+                background: #667eea;
+                color: white;
+                padding: 12px 30px;
+                text-decoration: none;
+                border-radius: 5px;
+                margin: 20px 0;
+                font-weight: bold;
+            }
+            .footer {
+                text-align: center;
+                margin-top: 30px;
+                color: #666;
+                font-size: 12px;
+            }
+        </style>
+    </head>
+    <body>
+        <div class="header">
+            <h1>📊 Assignment Graded</h1>
+        </div>
+        <div class="content">
+            <p>Hi ${studentName},</p>
+            <p>Your assignment <strong>${assignmentTitle}</strong> has been graded by ${teacherName}.</p>
+            
+            <div class="grade-box">
+                <h3>Your Grade</h3>
+                <div class="grade-score">${marks}/${maxMarks}</div>
+                <p style="font-size: 1.2em; color: ${gradeColor}; font-weight: bold;">${percentage}%</p>
+            </div>
+            
+            ${comments ? `
+            <div class="comments-box">
+                <h3>💬 Teacher's Comments:</h3>
+                <p>${comments}</p>
+            </div>
+            ` : ''}
+            
+            <p>You can view your complete submission and detailed feedback by logging into your account.</p>
+            
+            <div style="text-align: center;">
+                <a href="${loginUrl}" class="button">View Assignment</a>
+            </div>
+        </div>
+        <div class="footer">
+            <p>&copy; 2025 Assignment Submission System. All rights reserved.</p>
         </div>
     </body>
     </html>
@@ -229,4 +410,6 @@ module.exports = {
   sendEmail,
   getResetPasswordEmail,
   getWelcomeEmail,
+  getFeedbackEmail,
+  getGradingEmail,
 };
